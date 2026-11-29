@@ -1,16 +1,23 @@
 import { join } from 'node:path'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import type { Server } from 'node:http'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { firstChrome, forceClose } from './helpers'
+import { firstChrome, forceClose, serve } from './helpers'
 
 const root = join(__dirname, '../..')
 const electronPath = require('electron') as unknown as string
 
 let app: ElectronApplication
 let chrome: Page
+/** The page saved as a favorite: served here, so that the test needs neither the network nor a site the threat lists may block. */
+let site: { server: Server; origin: string }
 
 test.beforeAll(async () => {
+  site = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end('<!doctype html><title>Example Domain</title><h1>Example Domain</h1>')
+  })
   // Fresh profile: an empty favorites database.
   const profile = mkdtempSync(join(tmpdir(), 'zak-e2e-sidebar-'))
   app = await electron.launch({
@@ -24,6 +31,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (app) await forceClose(app)
+  site?.server.close()
 })
 
 /** The transparent view that hosts popovers above the page. */
@@ -40,7 +48,7 @@ test('add a favorite with the star, create a folder, move the favorite into it',
   // Open a page and save it with ★.
   const omnibox = chrome.getByTestId('omnibox')
   await chrome.getByTestId('new-tab').click()
-  await omnibox.fill('https://example.com/')
+  await omnibox.fill(`${site.origin}/`)
   await omnibox.press('Enter')
   await expect(chrome.getByTestId('tab').last()).toHaveAttribute('title', 'Example Domain')
   await chrome.getByTestId('favorite-star').click()
