@@ -1,0 +1,16 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Aurore — Cinéclub</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%23111%27/%3E%3Ctext%20x%3D%2716%27%20y%3D%2723%27%20font-size%3D%2719%27%20font-family%3D%27Arial%27%20font-weight%3D%27700%27%20text-anchor%3D%27middle%27%20fill%3D%27%23F5C451%27%3E%E2%96%B6%3C/text%3E%3C/svg%3E">
+<style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:#0E0D12;color:#EDEAF3}header{display:flex;align-items:center;gap:14px;padding:22px 40px;font-weight:700;font-size:20px;letter-spacing:.02em}header i{color:#F5C451;font-style:normal}
+main{padding:0 40px 40px;max-width:1180px;margin:0 auto}video{display:block;width:100%;aspect-ratio:16/9;border-radius:14px;background:#000}
+h1{font:600 34px Georgia,serif;margin:26px 0 8px}p{color:#A9A4B8;font-size:17px;line-height:27px;max-width:720px;margin:0}
+button{margin-top:20px;background:#F5C451;color:#1a1500;border:0;border-radius:999px;font-weight:700;font-size:16px;padding:12px 26px}</style></head><body><header><i>●</i> Cinéclub</header><main><video id="v" playsinline></video><canvas id="c" width="1280" height="720" hidden></canvas>
+<h1>Aurore</h1><p>Court-métrage · 12 min. Un matin d’hiver, une vallée se réveille. Le soleil monte, la brume se lève, et tout recommence.</p>
+<button id="play" onclick="document.getElementById('v').play()">Lire</button></main>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),v=document.getElementById('v');let n=0
+function hill(y,a,f,p,col){x.fillStyle=col;x.beginPath();x.moveTo(0,720);for(let i=0;i<=1280;i+=20)x.lineTo(i,y+Math.sin(i*f+p)*a+Math.sin(i*f*2.3+p*1.7)*a*.4);x.lineTo(1280,720);x.fill()}
+function draw(){n++;const t=n/25,s=Math.min(1,.35+t/40);const g=x.createLinearGradient(0,0,0,720);g.addColorStop(0,'#1B1740');g.addColorStop(.55,'#C4527A');g.addColorStop(1,'#F6B26B');x.fillStyle=g;x.fillRect(0,0,1280,720)
+const sy=470-s*170;const r=x.createRadialGradient(760,sy,10,760,sy,260);r.addColorStop(0,'rgba(255,236,190,1)');r.addColorStop(.25,'rgba(255,214,150,.9)');r.addColorStop(1,'rgba(255,200,140,0)');x.fillStyle=r;x.fillRect(0,0,1280,720)
+x.fillStyle='#FFF1D0';x.beginPath();x.arc(760,sy,64,0,7);x.fill()
+hill(470,26,.006,t*.05,'#6B3F73');hill(540,32,.008,1+t*.09,'#4A2C5E');hill(610,28,.011,2+t*.15,'#2C1B43');hill(676,18,.016,3+t*.25,'#170F2A')}
+draw();setInterval(draw,40);v.srcObject=c.captureStream(25)</script></body></html>

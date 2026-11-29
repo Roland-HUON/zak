@@ -1,0 +1,1 @@
+{ "manifest_version": 3, "name": "Minuteur Pomodoro", "version": "1.4.0", "description": "25 minutes de concentration, 5 minutes de pause. Un minuteur discret dans votre barre.", "icons": { "128": "icon.png" }, "action": { "default_icon": "icon.png", "default_title": "Minuteur Pomodoro" } }

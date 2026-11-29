@@ -1,0 +1,463 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer as createHttps } from 'node:https'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { clickMenu, firstChrome, pageAt, serve } from './helpers'
+
+const OUT = process.env['FILM_DIR']!
+const DEMO = process.env['DEMO_DIR']!
+mkdirSync(OUT, { recursive: true })
+const notes: string[] = []
+const rects: Record<string, Record<string, { x: number; y: number; w: number; h: number }>> = {}
+const W = 1440
+const H = 900
+
+type Pick = 'main' | 'private' | 'mini' | string
+
+/** The window as seen on screen: its own page, then each view on top (tab, overlay…), stacked. */
+async function snap(app: ElectronApplication, name: string, pick: Pick = 'main'): Promise<void> {
+  await new Promise((r) => setTimeout(r, 500))
+  const data = await app.evaluate(async ({ BrowserWindow, BaseWindow, screen }, pick) => {
+    const browsers = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible())
+    const chromes = browsers.filter((w) => w.contentView.children.length > 0 && !w.webContents.getURL().includes('#')).sort((a, b) => a.id - b.id)
+    let win: Electron.BaseWindow | undefined
+    if (pick === 'main') win = chromes[0]
+    else if (pick === 'private') win = chromes[chromes.length - 1]
+    else if (pick === 'mini') {
+      const ids = new Set(BrowserWindow.getAllWindows().map((w) => w.id))
+      win = BaseWindow.getAllWindows().find((w) => !ids.has(w.id))
+    } else win = browsers.find((w) => w.webContents.getURL().includes(pick))
+    if (!win) throw new Error('no window ' + pick)
+    const [cw, ch] = win.getContentSize() as [number, number]
+    const layers: { src: string; x: number; y: number; w: number; h: number }[] = []
+    const own = (win as Electron.BrowserWindow).webContents
+    if (own && !own.isDestroyed()) layers.push({ src: (await own.capturePage()).toDataURL(), x: 0, y: 0, w: cw, h: ch })
+    const walk = async (view: Electron.View, ox: number, oy: number): Promise<void> => {
+      for (const child of view.children) {
+        const c = child as Electron.WebContentsView
+        if (typeof c.getVisible === 'function' && !c.getVisible()) continue
+        const b = c.getBounds()
+        if (b.width === 0 || b.height === 0) continue
+        if (c.webContents && !c.webContents.isDestroyed() && c.webContents.id !== own?.id) {
+          const img = await c.webContents.capturePage()
+          if (!img.isEmpty()) layers.push({ src: img.toDataURL(), x: ox + b.x, y: oy + b.y, w: b.width, h: b.height })
+        }
+        if (child.children.length) await walk(child, ox + b.x, oy + b.y)
+      }
+    }
+    await walk(win.contentView, 0, 0)
+    const scale = screen.getDisplayMatching(win.getBounds()).scaleFactor
+    const canvasWin = new BrowserWindow({ show: false, width: 200, height: 200 })
+    await canvasWin.loadURL('data:text/html,<canvas></canvas>')
+    const out = (await canvasWin.webContents.executeJavaScript(`(async () => {
+      const layers = ${JSON.stringify(layers)}; const s = ${scale}
+      const c = document.querySelector('canvas'); c.width = ${cw} * s; c.height = ${ch} * s
+      const ctx = c.getContext('2d')
+      for (const l of layers) {
+        const img = new Image(); img.src = l.src; await img.decode()
+        ctx.drawImage(img, l.x * s, l.y * s, l.w * s, l.h * s)
+      }
+      return c.toDataURL('image/png')
+    })()`)) as string
+    canvasWin.destroy()
+    return out
+  }, pick)
+  writeFileSync(join(OUT, `${name}.png`), Buffer.from(data.split(',')[1]!, 'base64'))
+}
+
+async function rect(shot: string, key: string, loc: Locator): Promise<void> {
+  const b = await loc.boundingBox()
+  if (b) (rects[shot] ??= {})[key] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+}
+
+const overlayOf = (app: ElectronApplication): Page | undefined => app.windows().find((p) => p.url().includes('#overlay'))
+const windowAt = (app: ElectronApplication, hash: string): Page | undefined => app.windows().find((p) => p.url().includes(hash))
+
+async function menuClick(app: ElectronApplication, ...path: string[]): Promise<void> {
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { lastMenu: Electron.Menu | null }).lastMenu !== null)).toBe(true)
+  await app.evaluate((_e, labels) => {
+    let items = (globalThis as unknown as { lastMenu: Electron.Menu }).lastMenu.items
+    for (const [i, label] of labels.entries()) {
+      const item = items.find((it) => it.label === label || it.label.startsWith(label))
+      if (!item) throw new Error(`No menu item ${label}: ${items.map((it) => it.label).join(', ')}`)
+      if (i === labels.length - 1) item.click()
+      else items = item.submenu!.items
+    }
+    ;(globalThis as unknown as { lastMenu: Electron.Menu | null }).lastMenu = null
+  }, path)
+}
+
+const HOSTS: Record<string, string> = {
+  'atelierbleu.example': 'atelier',
+  'courrier.example': 'courrier',
+  'cineclub.example': 'cinema',
+  'carnet.example': 'carnet',
+  'voyage.example': 'voyage',
+  'carte.example': 'carte',
+  'platine.example': 'musique'
+}
+
+test('film', async () => {
+  test.setTimeout(600_000)
+  const site = createHttps({ key: readFileSync(join(DEMO, 'key.pem')), cert: readFileSync(join(DEMO, 'cert.pem')) }, (req, res) => {
+    const file = HOSTS[(req.headers.host ?? '').split(':')[0]!] ?? 'atelier'
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(readFileSync(join(DEMO, 'site', `${file}.html`)))
+  })
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
+  const port = (site.address() as AddressInfo).port
+  const translate = await serve((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const pieces = new URLSearchParams(body).getAll('q')
+      res.setHeader('content-type', 'application/json')
+      res.end(
+        JSON.stringify(
+          pieces.map(() => [
+            'Notre atelier conçoit des affiches, des sites et des livres pour celles et ceux qui aiment les couleurs franches et la belle typographie. Merci de votre visite.',
+            'en'
+          ])
+        )
+      )
+    })
+  })
+
+  const profile = mkdtempSync(join(tmpdir(), 'zak-film-'))
+  const downloads = mkdtempSync(join(tmpdir(), 'zak-film-dl-'))
+  const config = { general: { downloadDir: downloads }, unpackedExtensions: [join(DEMO, 'ext')] }
+  writeFileSync(join(profile, 'config.json'), JSON.stringify(config))
+  const app = await electron.launch({
+    executablePath: require('electron') as unknown as string,
+    args: [join(__dirname, '../..'), `--host-resolver-rules=MAP *.example 127.0.0.1:${port}`, '--ignore-certificate-errors'],
+    env: {
+      ...process.env,
+      ZAK_USER_DATA: profile,
+      ZAK_PROFILES_DIR: join(profile, 'Zak Profiles'),
+      ZAK_E2E: '1',
+      ZAK_LANG: 'fr',
+      ZAK_RECORD_FAKE: '1',
+      ZAK_TRANSLATE_URL: `${translate.origin}/t`
+    },
+    colorScheme: 'light'
+  })
+  const step = async (name: string, fn: () => Promise<void>): Promise<void> => {
+    try {
+      await fn()
+    } catch (err) {
+      notes.push(`ÉCHEC ${name}: ${String(err).split('\n').slice(0, 3).join(' | ')}`)
+    }
+  }
+  try {
+    const chrome = await firstChrome(app)
+    await expect(chrome.getByTestId('tab').first()).toBeVisible()
+    await app.evaluate(({ BrowserWindow, Menu }, [w, h]) => {
+      BrowserWindow.getAllWindows().find((x) => x.contentView.children.length > 0)!.setContentSize(w!, h!)
+      Menu.prototype.popup = function (this: Electron.Menu) {
+        ;(globalThis as unknown as { lastMenu: Electron.Menu }).lastMenu = this
+      }
+      ;(globalThis as unknown as { lastMenu: Electron.Menu | null }).lastMenu = null
+    }, [W, H])
+
+    const invoke = (channel: string, ...args: unknown[]): Promise<unknown> =>
+      chrome.evaluate(([c, a]) => (window as unknown as { zak: { invoke: (...x: unknown[]) => Promise<unknown> } }).zak.invoke(c, ...(a as unknown[])), [channel, args] as const)
+    const tabs = chrome.getByTestId('tab')
+    const go = async (host: string): Promise<Page> => {
+      const omnibox = chrome.getByTestId('omnibox')
+      await omnibox.click()
+      await omnibox.fill(`https://${host}/`)
+      await omnibox.press('Enter')
+      const page = await pageAt(app, `https://${host}`)
+      await page.waitForLoadState('load')
+      return page
+    }
+    const newTab = async (host: string): Promise<Page> => {
+      await chrome.getByTestId('new-tab').click()
+      return go(host)
+    }
+
+    // Favorites and folders of the demo profile.
+    const fav = (title: string, host: string, emoji: string, folderId: string | null = null, row?: number): Promise<unknown> =>
+      invoke('favorites:add', { title, url: `https://${host}/`, emoji, folderId, ...(row === undefined ? {} : { row }) })
+    await fav('Courrier', 'courrier.example', '📮')
+    await fav('Platine', 'platine.example', '🎧')
+    await fav('Carnet', 'carnet.example', '📝')
+    await fav('Cinéclub', 'cineclub.example', '🎬')
+    await fav('Atelier Bleu', 'atelierbleu.example', '🎨')
+    await fav('Voyage', 'voyage.example', '✈️', null, 1)
+    await fav('Carte', 'carte.example', '🗺️', null, 1)
+    await fav('Agenda', 'carnet.example', '🗓️', null, 1)
+    await fav('Marché', 'courrier.example', '🛒', null, 1)
+    const work = (await invoke('folders:add', { name: 'Travail', emoji: '💼' })) as string
+    await fav('Devis', 'atelierbleu.example', '🧾', work)
+    await fav('Maquettes', 'atelierbleu.example', '🖼️', work)
+    await fav('Factures', 'carnet.example', '📑', work)
+    const trip = (await invoke('folders:add', { name: 'Voyages', emoji: '🌴' })) as string
+    await fav('Lisbonne', 'voyage.example', '🚋', trip)
+    await fav('Billets', 'carte.example', '🎫', trip)
+    await invoke('folders:setCollapsed', work, true)
+    await invoke('folders:setCollapsed', trip, true)
+
+    // ── calme: the new tab page ──
+    await step('calme', async () => {
+      await chrome.waitForTimeout(800)
+      await snap(app, 'calme')
+    })
+
+    // ── tuiles ──
+    await step('tuiles', async () => {
+      await go('atelierbleu.example')
+      await chrome.mouse.move(700, 500)
+      await snap(app, 'tuiles-a')
+      const tile = chrome.getByTestId('favorite').first()
+      await rect('tuiles', 'courrier', tile)
+      await rect('tuiles', 'sidebar', chrome.locator('aside').first())
+      await tile.click()
+      await pageAt(app, 'https://courrier.example')
+      await chrome.mouse.move(700, 500)
+      await chrome.waitForTimeout(600)
+      await snap(app, 'tuiles-b')
+    })
+
+    // ── groupes ──
+    await step('groupes', async () => {
+      await tabs.first().click()
+      await newTab('carnet.example')
+      await newTab('voyage.example')
+      await newTab('carte.example')
+      await newTab('platine.example')
+      await tabs.nth(2).click()
+      await chrome.mouse.move(700, 500)
+      await snap(app, 'groupes-a')
+      await tabs.nth(0).click({ button: 'right' })
+      await menuClick(app, 'Ajouter l’onglet à un nouveau groupe')
+      await tabs.nth(1).click({ button: 'right' })
+      await menuClick(app, 'Ajouter l’onglet au groupe', 'Groupe sans nom')
+      const chip = chrome.getByTestId('tab-group')
+      await chip.first().click({ button: 'right' })
+      await menuClick(app, 'Renommer le groupe…')
+      await chrome.getByRole('textbox', { name: 'Nom du groupe' }).fill('Travail')
+      await chrome.keyboard.press('Enter')
+      await tabs.nth(2).click({ button: 'right' })
+      await menuClick(app, 'Ajouter l’onglet à un nouveau groupe')
+      await tabs.nth(3).click({ button: 'right' })
+      await menuClick(app, 'Ajouter l’onglet au groupe', 'Groupe sans nom')
+      await chip.nth(1).click({ button: 'right' })
+      await menuClick(app, 'Renommer le groupe…')
+      await chrome.getByRole('textbox', { name: 'Nom du groupe' }).fill('Voyage')
+      await chrome.keyboard.press('Enter')
+      await tabs.nth(2).click()
+      await chrome.mouse.move(700, 500)
+      await chrome.waitForTimeout(500)
+      await snap(app, 'groupes-b')
+      await rect('groupes', 'balai', chrome.getByTestId('close-all'))
+      await rect('groupes', 'groupe1', chip.first())
+      await rect('groupes', 'groupe2', chip.nth(1))
+      await chrome.getByTestId('close-all').click()
+      await chrome.mouse.move(700, 500)
+      await chrome.waitForTimeout(700)
+      await snap(app, 'groupes-c')
+    })
+
+    // ── côte à côte ──
+    await step('cote', async () => {
+      await newTab('carte.example')
+      await tabs.first().click()
+      await chrome.mouse.move(700, 500)
+      await chrome.waitForTimeout(400)
+      await snap(app, 'cote-a')
+      await rect('cote', 'tab1', tabs.nth(0))
+      await rect('cote', 'tab2', tabs.nth(1))
+      const state = (await invoke('tabs:getState')) as { tabs: { id: number; favoriteId?: string | null }[] }
+      const strip = state.tabs.filter((t) => !t.favoriteId)
+      await invoke('tabs:split', strip[0]!.id, strip[1]!.id)
+      await chrome.mouse.move(700, 880)
+      await chrome.waitForTimeout(900)
+      await snap(app, 'cote-b')
+    })
+
+    // ── vidéo ──
+    await step('video', async () => {
+      const state = (await invoke('tabs:getState')) as { tabs: { id: number; favoriteId?: string | null }[] }
+      for (const t of state.tabs.filter((x) => !x.favoriteId).slice(1)) await invoke('tabs:close', t.id)
+      const video = await go('cineclub.example')
+      await video.getByRole('button', { name: 'Lire' }).click()
+      await expect.poll(() => video.evaluate(() => (document.getElementById('v') as HTMLVideoElement).readyState)).toBeGreaterThan(2)
+      await video.waitForTimeout(6000)
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'video-a')
+      await rect('video', 'tab1', tabs.nth(0))
+      await rect('video', 'plus', chrome.getByTestId('new-tab'))
+      await chrome.getByTestId('new-tab').click()
+      await go('carnet.example')
+      await expect.poll(() => app.windows().some((p) => p.url().includes('#miniplayer'))).toBe(true)
+      await chrome.mouse.move(700, 880)
+      await chrome.waitForTimeout(1200)
+      await snap(app, 'video-b')
+      await snap(app, 'video-mini', 'mini')
+      const mini = windowAt(app, '#miniplayer')!
+      await mini.mouse.move(120, 80)
+      await mini.waitForTimeout(500)
+      await snap(app, 'video-mini-survol', 'mini')
+      // Back on the tab: the video returns to its page.
+      await tabs.nth(0).click()
+      await chrome.waitForTimeout(800)
+      await video.evaluate(() => document.getElementById('v')!.scrollIntoView({ block: 'center' }))
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'series')
+    })
+
+    // ── extensions ──
+    await step('extensions', async () => {
+      await rect('extensions', 'barre', chrome.getByTestId('extension-actions'))
+      await chrome.getByTestId('new-tab').click()
+      const omnibox = chrome.getByTestId('omnibox')
+      await omnibox.fill('zak://extensions')
+      await omnibox.press('Enter')
+      const ext = await pageAt(app, 'zak://extensions')
+      await ext.getByRole('heading', { name: 'Extensions Chrome' }).scrollIntoViewIfNeeded()
+      await ext.addStyleTag({ content: '[data-testid="unpacked-path"]{display:none!important}' })
+      await ext.evaluate(() => {
+        const h = [...document.querySelectorAll('h2')].find((e) => e.textContent === 'Extensions Chrome')!
+        scrollTo(0, h.getBoundingClientRect().top + scrollY - 40)
+      })
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'extensions-a')
+      await ext.evaluate(() => scrollTo(0, 0))
+      await snap(app, 'extensions-b')
+    })
+
+    // ── capturer ──
+    await step('capturer', async () => {
+      const state = (await invoke('tabs:getState')) as { tabs: { id: number; favoriteId?: string | null }[] }
+      for (const t of state.tabs.filter((x) => !x.favoriteId).slice(1)) await invoke('tabs:close', t.id)
+      await go('atelierbleu.example')
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'page')
+      await clickMenu(app, 'Capture d’écran…')
+      await expect.poll(() => overlayOf(app)?.getByTestId('screenshot-picker').isVisible() ?? false).toBe(true)
+      await snap(app, 'capturer-a')
+      const picker = overlayOf(app)!
+      await picker.mouse.move(56, 270)
+      await picker.mouse.down()
+      await picker.mouse.move(400, 380, { steps: 6 })
+      await picker.mouse.move(915, 560, { steps: 6 })
+      await snap(app, 'capturer-b')
+      await picker.mouse.up()
+      await expect.poll(() => overlayOf(app)?.getByTestId('screenshot-toast').isVisible() ?? false).toBe(true)
+      await picker.waitForTimeout(500)
+      await snap(app, 'capturer-c')
+    })
+
+    // ── traduire ──
+    await step('traduire', async () => {
+      const page = await pageAt(app, 'https://atelierbleu.example')
+      await page.waitForTimeout(6500)
+      await page.evaluate(() => {
+        const r = document.createRange()
+        r.selectNodeContents(document.getElementById('en')!)
+        getSelection()!.removeAllRanges()
+        getSelection()!.addRange(r)
+      })
+      await snap(app, 'traduire-a')
+      await page.locator('#en').click({ button: 'right' })
+      await menuClick(app, 'Traduire en français')
+      await expect.poll(() => overlayOf(app)?.getByTestId('translation-text').isVisible() ?? false).toBe(true)
+      await snap(app, 'traduire-b')
+      await overlayOf(app)!.getByRole('button', { name: 'Fermer' }).click()
+      await page.evaluate(() => getSelection()!.removeAllRanges())
+    })
+
+    // ── enregistrer ──
+    await step('enregistrer', async () => {
+      await chrome.getByTestId('tool-action-record').click()
+      await expect.poll(() => overlayOf(app)?.getByTestId('record-setup').isVisible() ?? false).toBe(true)
+      await expect(overlayOf(app)!.getByTestId('record-source').first()).toBeVisible()
+      await overlayOf(app)!.getByRole('checkbox', { name: 'Caméra' }).uncheck()
+      await snap(app, 'enregistrer-a')
+      await rect('enregistrer', 'bouton', overlayOf(app)!.getByRole('button', { name: 'Enregistrer' }))
+      await overlayOf(app)!.getByRole('button', { name: 'Enregistrer' }).click()
+      await expect.poll(() => !!windowAt(app, '#recorder-controls')).toBe(true)
+      const controls = windowAt(app, '#recorder-controls')!
+      await snap(app, 'pastille-0', '#recorder-controls')
+      await expect(controls.getByTestId('recorder-controls')).toHaveAttribute('data-phase', 'recording', { timeout: 10_000 })
+      for (const s of ['0:01', '0:02', '0:03', '0:04']) {
+        await expect(controls.getByTestId('recorder-time')).toHaveText(s, { timeout: 5000 })
+        await snap(app, `pastille-${s.slice(-1)}`, '#recorder-controls')
+      }
+      await controls.getByRole('button', { name: 'Jeter l’enregistrement' }).click()
+      await expect.poll(() => !!windowAt(app, '#recorder-controls')).toBe(false)
+    })
+
+    // ── couleur ──
+    await step('couleur', async () => {
+      await chrome.getByTestId('tool-action-colors').click()
+      await expect.poll(() => !!windowAt(app, '#colorpicker')).toBe(true)
+      const eye = windowAt(app, '#colorpicker')!
+      await expect(eye.locator('img')).toBeVisible()
+      await eye.mouse.move(60, 110)
+      await eye.mouse.move(78, 118, { steps: 3 })
+      await snap(app, 'couleur-loupe', '#colorpicker')
+      await eye.mouse.click(78, 118)
+      await expect.poll(() => overlayOf(app)?.getByTestId('colors-toast').isVisible() ?? false).toBe(true)
+      await snap(app, 'couleur-a')
+      await chrome.getByTestId('tool-action-brand').click()
+      await expect.poll(() => app.windows().some((p) => p.url().startsWith('zak://colors/#kit=')), { timeout: 15_000 }).toBe(true)
+      const kit = await pageAt(app, 'zak://colors/#kit=')
+      await expect(kit.getByTestId('brand-color').first()).toBeVisible()
+      await kit.evaluate(() => {
+        const el = document.querySelector('[data-testid="brand-color"]')!
+        scrollTo(0, el.getBoundingClientRect().top + scrollY - 330)
+      })
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'couleur-b')
+      await kit.evaluate(() => scrollBy(0, innerHeight * 0.8))
+      await snap(app, 'couleur-c')
+    })
+
+    // ── à votre image ──
+    await step('image', async () => {
+      const state = (await invoke('tabs:getState')) as { tabs: { id: number; favoriteId?: string | null }[] }
+      for (const t of state.tabs.filter((x) => !x.favoriteId).slice(1)) await invoke('tabs:close', t.id)
+      await chrome.getByTestId('new-tab').click()
+      await chrome.waitForTimeout(600)
+      await chrome.mouse.move(700, 880)
+      await snap(app, 'image-a')
+      const looks: Record<string, Record<string, string>> = {
+        b: { frame: '#12303a', 'frame-2': '#1d4654', 'frame-3': '#27596a', 'frame-line': '#2a5f70', 'frame-text': '#eaf4f2', 'frame-sub': '#9dbcc0', cream: '#eaf2ef', 'cream-2': '#dde9e5', 'cream-edge': '#c7d9d4', iris: '#3fa7a0', 'iris-ring': '#3fa7a0' },
+        c: { frame: '#3a2a14', 'frame-2': '#4f3b1f', 'frame-3': '#61492a', 'frame-line': '#6a5030', 'frame-text': '#f8efdd', 'frame-sub': '#c7ae86', cream: '#f8f0df', 'cream-2': '#efe3cb', 'cream-edge': '#e0d0b0', iris: '#d98a3d', 'iris-ring': '#d98a3d' }
+      }
+      for (const [key, colors] of Object.entries(looks)) {
+        const current = JSON.parse(readFileSync(join(profile, 'config.json'), 'utf8')) as Record<string, unknown>
+        writeFileSync(join(profile, 'config.json'), JSON.stringify({ ...current, appearance: { colors: { light: colors, dark: {} }, fonts: { ui: null, display: null, mono: null } } }))
+        await chrome.waitForTimeout(1800)
+        await snap(app, `image-${key}`)
+      }
+      const current = JSON.parse(readFileSync(join(profile, 'config.json'), 'utf8')) as Record<string, unknown>
+      writeFileSync(join(profile, 'config.json'), JSON.stringify({ ...current, appearance: { colors: { light: {}, dark: {} }, fonts: { ui: null, display: null, mono: null } } }))
+      await chrome.waitForTimeout(1500)
+    })
+
+    // ── ouvert: a private window ──
+    await step('ouvert', async () => {
+      await clickMenu(app, 'Nouvelle fenêtre de navigation privée')
+      await expect
+        .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.contentView.children.length > 0 && !w.webContents.getURL().includes('#')).length))
+        .toBe(2)
+      await app.evaluate(({ BrowserWindow }, [w, h]) => {
+        const wins = BrowserWindow.getAllWindows().filter((x) => x.contentView.children.length > 0 && !x.webContents.getURL().includes('#')).sort((a, b) => a.id - b.id)
+        wins[wins.length - 1]!.setContentSize(w!, h!)
+      }, [W, H])
+      await chrome.waitForTimeout(2500)
+      await snap(app, 'ouvert', 'private')
+    })
+  } finally {
+    writeFileSync(join(OUT, 'rects.json'), JSON.stringify(rects, null, 1))
+    writeFileSync(join(OUT, 'notes.txt'), notes.join('\n'))
+    await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15_000))])
+    site.close()
+    translate.server.close()
+  }
+})
