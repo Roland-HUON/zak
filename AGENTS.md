@@ -67,7 +67,20 @@ All three checks must pass before you finish.
   anywhere on the screen (⌘⇧K; Electron has no EyeDropper API, so a picture of each screen is shown
   full screen with a magnifier) and the open site's brand kit (colors, fonts, text styles, buttons,
   logo, read from computed styles), kept in SQLite with history, favorites, folders and comments.
+  « Cookies » (`src/main/tools/CookieTool.ts`, `src/main/tools/cookies/content.ts`) answers cookie
+  banners by itself in every tab (reject by default, or accept; `tools.cookies.exclude` lists the
+  sites left alone) with DuckDuckGo's autoconsent, bundled as one page script
+  (`virtual:cookies-content`) and installed through CDP in an isolated world of every frame; it has
+  no icon and no menu item. A route called by an internal page must also be listed in
+  `INTERNAL_API_ROUTES` (`src/shared/ipc.ts`), or the call is refused.
   Being on and having an icon are separate: any extension or tool that is on can have its icon in
   the sidebar or not (`extensionBar.hidden`, tools as `zak:<tool>`; « Couleurs » has two,
-  `zak:colors` and `zak:brand`), and works either way.
+  `zak:colors` and `zak:brand`), and works either way. A shown icon can be replaced, as for a
+  favorite, by an emoji or an image of one's own (`extensionBar.icons`: id → emoji or data: URL).
+- The tools' screens (their panels over the page, thumbnails, the recorder pill, the eyedropper,
+  `zak://extensions`, `zak://recordings`, `zak://colors`) share `src/renderer/src/tools/`
+  (`ui.tsx`: panel, buttons, segmented control, switch, tabs, page head; `icons.tsx`: Lucide icons,
+  ISC): flat surfaces without shadows, violet for the main action and selections, and the class
+  `tool-surface` on their root, which makes them follow Zak's light / dark theme even in the
+  overlay view (other popovers stay light there). Their French texts say « tu ».
 - DRM streaming can't be tested in development or in your own builds (it needs the signed release).

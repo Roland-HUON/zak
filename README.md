@@ -68,5 +68,7 @@ Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](C
 
 ## License
 
-[MIT](LICENSE). Fonts are under the SIL Open Font License; the built-in ad blocker
-(`@ghostery/adblocker-electron`) is under MPL-2.0.
+[MIT](LICENSE). Fonts are under the SIL Open Font License; the icons of Zak's tools come from
+[Lucide](https://lucide.dev) (ISC); the built-in ad blocker
+(`@ghostery/adblocker-electron`) and the cookie banner rules (`@duckduckgo/autoconsent`) are under
+MPL-2.0.

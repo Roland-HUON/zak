@@ -125,7 +125,12 @@
       "description": "Extension icons shown at the top of the sidebar, Zak tools included (ids zak:screenshot, zak:translate). An extension or tool without an icon keeps working.",
       "properties": {
         "order": { "type": "array", "items": { "type": "string" }, "description": "Extension or tool ids, left to right." },
-        "hidden": { "type": "array", "items": { "type": "string" }, "description": "Extension or tool ids whose icon stays out of the sidebar." }
+        "hidden": { "type": "array", "items": { "type": "string" }, "description": "Extension or tool ids whose icon stays out of the sidebar." },
+        "icons": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Icons chosen in place of an extension's or tool's own, by id: an emoji (\"🦊\") or an image as a data: URL (PNG, JPEG, WebP or GIF, base64). Anything else is ignored."
+        }
       }
     },
     "unpackedExtensions": {
@@ -175,6 +180,15 @@
           "properties": {
             "enabled": { "type": "boolean", "default": true },
             "format": { "type": "string", "enum": ["hex", "rgb", "hsl"], "default": "hex", "description": "How a picked color is copied." }
+          }
+        },
+        "cookies": {
+          "type": "object",
+          "description": "Cookie banners answered by Zak itself, in every tab, before they are seen. No icon or menu item; applies to the pages opened from then on. Nothing leaves the computer.",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "action": { "type": "string", "enum": ["reject", "accept"], "default": "reject", "description": "What Zak answers. A banner that can't be rejected is hidden, never accepted." },
+            "exclude": { "type": "array", "items": { "type": "string" }, "maxItems": 200, "description": "Sites left alone (their banner shows as usual): host names such as \"example.com\", subdomains included." }
           }
         }
       }
