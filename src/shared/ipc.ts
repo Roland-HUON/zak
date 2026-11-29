@@ -9,6 +9,7 @@ import type {
   RecordSource,
   ScreenshotMode,
   ScreenshotSettings,
+  CookiesSettings,
   ToolsSettings,
   ColorsSettings,
   ToolAction,
@@ -427,6 +428,7 @@ export interface InternalApiRoutes {
   'extensions/tools': { body: null; result: ToolsSettings }
   'extensions/setTranslate': { body: Partial<Pick<TranslateSettings, 'enabled' | 'target'>>; result: ToolsSettings }
   'extensions/setScreenshot': { body: Partial<ScreenshotSettings>; result: ToolsSettings }
+  'extensions/setCookies': { body: Partial<CookiesSettings>; result: ToolsSettings }
   'extensions/setRecord': { body: Partial<Pick<RecordSettings, 'enabled'>>; result: ToolsSettings }
   /** The sidebar's icons (shared with zak://settings): an extension or tool on can go without one. */
   'extensions/bar': { body: null; result: ExtensionBarSettings }
@@ -573,6 +575,7 @@ export const INTERNAL_API_ROUTES = [
   'extensions/tools',
   'extensions/setTranslate',
   'extensions/setScreenshot',
+  'extensions/setCookies',
   'extensions/setRecord',
   'extensions/bar',
   'extensions/setBar',
@@ -662,6 +665,10 @@ export const INTERNAL_API_ROUTES = [
   'error/proceed',
   'error/leave'
 ] as const satisfies readonly InternalApiRoute[]
+
+/** A route declared above but missing from the list would be refused at run time: caught here instead. */
+type UnlistedRoute = Exclude<InternalApiRoute, (typeof INTERNAL_API_ROUTES)[number]>
+true satisfies [UnlistedRoute] extends [never] ? true : UnlistedRoute
 
 /** Internal pages: host → HTML entry of the renderer build (electron.vite.config.ts). */
 export const INTERNAL_PAGES = {

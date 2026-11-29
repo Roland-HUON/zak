@@ -5,21 +5,22 @@
 
 import { COLOR_FORMATS, type ColorFormat } from './colors'
 
-export type ZakToolId = 'translate' | 'screenshot' | 'record' | 'colors'
+export type ZakToolId = 'translate' | 'screenshot' | 'record' | 'colors' | 'cookies'
 
-export const ZAK_TOOL_IDS: readonly ZakToolId[] = ['screenshot', 'record', 'translate', 'colors']
+export const ZAK_TOOL_IDS: readonly ZakToolId[] = ['screenshot', 'record', 'translate', 'colors', 'cookies']
 
 /**
  * What a sidebar icon of a tool does: most tools have one, « Couleurs » two (the eyedropper, and
- * reading the site's brand kit).
+ * reading the site's brand kit), « Cookies » none (it works on its own).
  */
-export type ToolAction = ZakToolId | 'brand'
+export type ToolAction = Exclude<ZakToolId, 'cookies'> | 'brand'
 
 const TOOL_ACTIONS: Record<ZakToolId, ToolAction[]> = {
   screenshot: ['screenshot'],
   record: ['record'],
   translate: ['translate'],
-  colors: ['colors', 'brand']
+  colors: ['colors', 'brand'],
+  cookies: []
 }
 
 /** Each tool's own icon, in the sidebar as in the settings (another can be chosen: `extensionBar.icons`). */
@@ -89,18 +90,36 @@ export interface ColorsSettings {
   format: ColorFormat
 }
 
+/** What Zak answers to a cookie banner. */
+export type CookieAction = 'reject' | 'accept'
+
+export const COOKIE_ACTIONS: readonly CookieAction[] = ['reject', 'accept']
+
+/**
+ * « Cookies »: Zak answers the cookie banners itself (refuse, or accept), so they are never seen.
+ * Nothing leaves the computer: the rules come with Zak.
+ */
+export interface CookiesSettings {
+  enabled: boolean
+  action: CookieAction
+  /** Sites left alone (their banner shows): host names, subdomains included. */
+  exclude: string[]
+}
+
 export interface ToolsSettings {
   translate: TranslateSettings
   screenshot: ScreenshotSettings
   record: RecordSettings
   colors: ColorsSettings
+  cookies: CookiesSettings
 }
 
 export const DEFAULT_TOOLS: ToolsSettings = {
   translate: { enabled: true, target: '', recent: [] },
   screenshot: { enabled: true },
   record: { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false, autoShare: false, publicLink: true, driveClientId: '', driveClientSecret: '' },
-  colors: { enabled: true, format: 'hex' }
+  colors: { enabled: true, format: 'hex' },
+  cookies: { enabled: true, action: 'reject', exclude: [] }
 }
 
 /** Where a recording comes from: a screen or a window (desktopCapturer), with its thumbnail. */
@@ -153,11 +172,12 @@ const isLanguage = (value: unknown): value is string => typeof value === 'string
 
 /** The file can be edited by hand: anything unknown falls back to the default. */
 export function normalizeTools(raw: unknown): ToolsSettings {
-  const { translate, screenshot, record, colors } = (raw ?? {}) as {
+  const { translate, screenshot, record, colors, cookies } = (raw ?? {}) as {
     translate?: Partial<TranslateSettings>
     screenshot?: Partial<ScreenshotSettings>
     record?: Partial<RecordSettings>
     colors?: Partial<ColorsSettings>
+    cookies?: Partial<CookiesSettings>
   }
   const id = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 200) : '')
   return {
@@ -182,8 +202,36 @@ export function normalizeTools(raw: unknown): ToolsSettings {
     colors: {
       enabled: colors?.enabled !== false,
       format: COLOR_FORMATS.includes(colors?.format as ColorFormat) ? (colors!.format as ColorFormat) : 'hex'
+    },
+    cookies: {
+      enabled: cookies?.enabled !== false,
+      action: cookies?.action === 'accept' ? 'accept' : 'reject',
+      exclude: cookieHosts(cookies?.exclude)
     }
   }
+}
+
+const EXCLUDE_MAX = 200
+
+/**
+ * Host names out of what was typed (« https://www.Exemple.fr/page », « exemple.fr »…): lower case,
+ * without « www. », once each.
+ */
+export function cookieHosts(raw: unknown): string[] {
+  const items = typeof raw === 'string' ? raw.split(/[\s,;]+/) : Array.isArray(raw) ? raw : []
+  const hosts = new Set<string>()
+  for (const item of items) {
+    if (typeof item !== 'string') continue
+    const host = item.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#:].*$/, '').replace(/^www\./, '').replace(/\.$/, '')
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || host === 'localhost') hosts.add(host)
+  }
+  return [...hosts].slice(0, EXCLUDE_MAX)
+}
+
+/** Whether `host` is one of `hosts`, or a subdomain of one. */
+export function isCookieHostExcluded(host: string, hosts: readonly string[]): boolean {
+  const name = host.toLowerCase().replace(/^www\./, '')
+  return hosts.some((h) => name === h || name.endsWith(`.${h}`))
 }
 
 /** The tools switched on, in ZAK_TOOL_IDS order. */

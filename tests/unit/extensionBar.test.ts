@@ -47,9 +47,9 @@ describe('extension bar', () => {
     expect(barToolOf('zak:record')).toBe('record')
     expect(barToolOf('zak:brand')).toBe('brand')
     expect(barToolOf('zak:other')).toBeNull()
-    expect(enabledTools(DEFAULT_TOOLS)).toEqual(['screenshot', 'record', 'translate', 'colors'])
-    expect(enabledTools({ ...DEFAULT_TOOLS, screenshot: { enabled: false } })).toEqual(['record', 'translate', 'colors'])
-    // « Couleurs » has two icons: the eyedropper and the brand kit.
+    expect(enabledTools(DEFAULT_TOOLS)).toEqual(['screenshot', 'record', 'translate', 'colors', 'cookies'])
+    expect(enabledTools({ ...DEFAULT_TOOLS, screenshot: { enabled: false } })).toEqual(['record', 'translate', 'colors', 'cookies'])
+    // « Couleurs » has two icons: the eyedropper and the brand kit; « Cookies » has none.
     expect(toolActions(enabledTools(DEFAULT_TOOLS))).toEqual(['screenshot', 'record', 'translate', 'colors', 'brand'])
   })
 })

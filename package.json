@@ -23,6 +23,7 @@
     "smoke:packaged": "ZAK_SKIP_VMP=1 CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:dir && node tests/e2e/packaged.smoke.cjs"
   },
   "dependencies": {
+    "@duckduckgo/autoconsent": "18.14.0",
     "@ghostery/adblocker-electron": "2.20.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "13.2.0",

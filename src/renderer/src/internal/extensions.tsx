@@ -5,7 +5,7 @@ import type { ExtensionBarSettings, ExtensionInfo } from '@shared/types'
 import { barToolOf, toolBarId } from '@shared/extensionBar'
 import { COLORS_PAGE_URL, RECORDINGS_PAGE_URL, SETTINGS_PAGE_URL, type InternalApiRoutes } from '@shared/ipc'
 import { COLOR_FORMATS, type ColorFormat } from '@shared/colors'
-import { languageMenu, languageName, TOOL_EMOJIS, type ToolsSettings } from '@shared/tools'
+import { cookieHosts, languageMenu, languageName, TOOL_EMOJIS, type CookieAction, type ToolsSettings } from '@shared/tools'
 import { callInternal } from './api'
 import { CustomIcon } from '../components/CustomIcon'
 import { IconPicker } from './IconPicker'
@@ -250,7 +250,9 @@ function ZakTools({ icon }: { icon: (id: string) => IconChoice | null }): JSX.El
   }, [])
   if (!tools) return null
   const lang = getLang()
-  const { translate, screenshot, record, colors } = tools
+  const { translate, screenshot, record, colors, cookies } = tools
+  const setCookies = (patch: InternalApiRoutes['extensions/setCookies']['body']): void =>
+    void callInternal('extensions/setCookies', patch).then(setTools)
   const setTranslate = (patch: InternalApiRoutes['extensions/setTranslate']['body']): void =>
     void callInternal('extensions/setTranslate', patch).then(setTools)
   const isMac = navigator.platform.startsWith('Mac')
@@ -358,8 +360,65 @@ function ZakTools({ icon }: { icon: (id: string) => IconChoice | null }): JSX.El
             {t('Mes couleurs et chartes graphiques')}
           </a>
         </ToolRow>
+
+        <ToolRow
+          id="cookies"
+          icon="cookie"
+          name={t('Cookies')}
+          description={t('Plus de bandeaux de cookies : Zak y répond pour toi.')}
+          enabled={cookies.enabled}
+          onToggle={(enabled) => setCookies({ enabled })}
+        >
+          <Pair label={t('Répondre aux bandeaux')}>
+            <Segmented<CookieAction>
+              label={t('Répondre aux bandeaux')}
+              value={cookies.action}
+              options={[
+                { value: 'reject', label: t('Tout refuser') },
+                { value: 'accept', label: t('Tout accepter') }
+              ]}
+              onChange={(action) => setCookies({ action })}
+              className="w-[220px]"
+            />
+          </Pair>
+          <CookieSites sites={cookies.exclude} onChange={(exclude) => setCookies({ exclude })} />
+          <p className="m-0 text-[11px] text-cream-sub">
+            {cookies.action === 'reject'
+              ? t('Zak clique sur « Refuser » à ta place ; si un bandeau ne le propose pas, il est simplement masqué. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.')
+              : t('Zak clique sur « Accepter » à ta place. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.')}
+          </p>
+        </ToolRow>
       </ul>
     </section>
+  )
+}
+
+/** The sites whose banner Zak leaves alone: typed freely, kept as host names when leaving the field. */
+function CookieSites({ sites, onChange }: { sites: string[]; onChange: (sites: string[]) => void }): JSX.Element {
+  const shown = sites.join(', ')
+  const [text, setText] = useState(shown)
+  useEffect(() => setText(shown), [shown])
+  const save = (): void => {
+    const hosts = cookieHosts(text)
+    setText(hosts.join(', '))
+    if (hosts.join(',') !== sites.join(',')) onChange(hosts)
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="cookies-exclude">{t('Sites à laisser tranquilles')}</label>
+      <input
+        id="cookies-exclude"
+        type="text"
+        value={text}
+        placeholder={t('exemple.fr, autre-site.com')}
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && save()}
+        className={inputClass}
+      />
+      <span className="text-[11px] text-cream-sub">{t('Leur bandeau s’affiche comme d’habitude : utile si un site marche mal sans ta réponse.')}</span>
+    </div>
   )
 }
 

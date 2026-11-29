@@ -165,6 +165,9 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   /** Light or dark for web pages, apart from Zak's theme (colorScheme.ts); set once by index.ts. */
   static colorScheme: SiteColorScheme | null = null
 
+  /** Zak's « Cookies » tool (tools/CookieTool.ts): answers the cookie banners of each tab; set once by index.ts. */
+  static cookies: { attach(wc: WebContents): Promise<void> } | null = null
+
   constructor(
     private readonly window: BaseWindow,
     private readonly session: Session
@@ -271,6 +274,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
         .loadURL('about:blank')
         .catch(() => undefined)
         .then(() => manageIdentity(wc))
+        // Before the page loads: the banner is answered from its first visit.
+        .then(() => TabManager.cookies?.attach(wc))
     )
     void tab.setup
       .then(() => {

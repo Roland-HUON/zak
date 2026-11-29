@@ -70,6 +70,7 @@ import { enterQuietMode } from './windows/quietMode'
 import { fetchSiteIcon } from './sidebar/siteIcon'
 import { reloadPage, TabManager } from './tabs/TabManager'
 import { SiteColorScheme } from './tabs/colorScheme'
+import { CookieTool } from './tools/CookieTool'
 import { recordHistory } from './history/HistoryRecorder'
 import { FindController } from './find/FindController'
 import { ZoomController } from './tabs/zoom'
@@ -353,6 +354,10 @@ app.whenReady().then(async () => {
   // one chosen in Réglages), whatever Zak's theme (tabs/colorScheme.ts).
   const siteScheme = new SiteColorScheme(() => settings.getGeneral().sitesTheme)
   TabManager.colorScheme = siteScheme
+  // Cookie banners answered by Zak (§6.8), in every tab.
+  const cookieTool = new CookieTool(() => settings.getTools().cookies)
+  TabManager.cookies = cookieTool
+  if (testProfile) Object.assign(globalThis, { zakCookiesAnswered: () => cookieTool.answered })
   const refreshSiteScheme = (): void => windows.all().forEach((w) => w.tabs.refreshColorScheme())
   siteScheme.onSystemChange(refreshSiteScheme)
   const applyTheme = (general: GeneralSettings): void => {
@@ -424,6 +429,7 @@ app.whenReady().then(async () => {
   settings.onChange(() => {
     headlines.warmUp()
     applyTheme(settings.getGeneral())
+    cookieTool.refresh()
     // The screenshot or recording tool switched on or off: its menu entry (and shortcut) comes or goes.
     if (toolsInMenu() !== shownInMenu) {
       shownInMenu = toolsInMenu()
@@ -543,6 +549,10 @@ app.whenReady().then(async () => {
     'extensions/setColors': (patch) => {
       const tools = settings.getTools()
       return settings.setTools({ ...tools, colors: { ...tools.colors, ...patch } })
+    },
+    'extensions/setCookies': (patch) => {
+      const tools = settings.getTools()
+      return settings.setTools({ ...tools, cookies: { ...tools.cookies, ...patch } })
     },
     ...colorRoutes(colorsStore, colorTool, settings, windows),
     ...recordingRoutes(recordings, drive, settings, windows, recordTool),

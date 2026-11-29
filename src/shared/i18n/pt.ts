@@ -901,4 +901,15 @@ export const PT: Record<string, string> = {
   'Garder': 'Manter',
   'Activer le micro': 'Ativar o microfone',
   'Couper le micro': 'Silenciar o microfone',
+  // « Cookies » tool (zak://extensions)
+  'Cookies': 'Cookies',
+  'Plus de bandeaux de cookies : Zak y répond pour toi.': 'Chega de avisos de cookies: o Zak responde por você.',
+  'Répondre aux bandeaux': 'Responder aos avisos',
+  'Tout refuser': 'Recusar tudo',
+  'Tout accepter': 'Aceitar tudo',
+  'Zak clique sur « Refuser » à ta place ; si un bandeau ne le propose pas, il est simplement masqué. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.': 'O Zak clica em “Recusar” por você; se um aviso não oferece essa opção, ele é simplesmente ocultado. Vale para as páginas que você abrir a partir de agora. Nada sai do seu computador.',
+  'Zak clique sur « Accepter » à ta place. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.': 'O Zak clica em “Aceitar” por você. Vale para as páginas que você abrir a partir de agora. Nada sai do seu computador.',
+  'Sites à laisser tranquilles': 'Sites para deixar em paz',
+  'exemple.fr, autre-site.com': 'exemplo.com.br, outro-site.com',
+  'Leur bandeau s’affiche comme d’habitude : utile si un site marche mal sans ta réponse.': 'O aviso deles aparece como de costume: útil se um site funcionar mal sem a sua resposta.',
 }

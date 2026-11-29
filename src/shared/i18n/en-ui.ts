@@ -796,4 +796,15 @@ export const EN_UI: Record<string, string> = {
   'Garder': 'Keep',
   'Activer le micro': 'Unmute the microphone',
   'Couper le micro': 'Mute the microphone',
+  // « Cookies » tool (zak://extensions)
+  'Cookies': 'Cookies',
+  'Plus de bandeaux de cookies : Zak y répond pour toi.': 'No more cookie banners: Zak answers them for you.',
+  'Répondre aux bandeaux': 'Answer to banners',
+  'Tout refuser': 'Reject all',
+  'Tout accepter': 'Accept all',
+  'Zak clique sur « Refuser » à ta place ; si un bandeau ne le propose pas, il est simplement masqué. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.': 'Zak clicks “Reject” for you; when a banner doesn’t offer it, the banner is simply hidden. Applies to the pages you open from now on. Nothing leaves your computer.',
+  'Zak clique sur « Accepter » à ta place. S’applique aux pages que tu ouvres ensuite. Rien ne quitte ton ordinateur.': 'Zak clicks “Accept” for you. Applies to the pages you open from now on. Nothing leaves your computer.',
+  'Sites à laisser tranquilles': 'Sites to leave alone',
+  'exemple.fr, autre-site.com': 'example.com, other-site.com',
+  'Leur bandeau s’affiche comme d’habitude : utile si un site marche mal sans ta réponse.': 'Their banner shows as usual: handy when a site misbehaves without your answer.',
 }

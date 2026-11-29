@@ -1,13 +1,36 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
+import type { Plugin } from 'vite'
+import { build as bundle } from 'rolldown'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 const shared = { '@shared': resolve(__dirname, 'src/shared') }
 
+/**
+ * `virtual:cookies-content`: the page side of the « Cookies » tool (src/main/tools/cookies/content.ts
+ * and DuckDuckGo's autoconsent) as one self-contained script, exported as text. The main process
+ * installs it in the pages; it can't be a module of the main process itself.
+ */
+function cookiesContent(): Plugin {
+  const id = 'virtual:cookies-content'
+  const entry = resolve(__dirname, 'src/main/tools/cookies/content.ts')
+  return {
+    name: 'zak:cookies-content',
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    async load(resolved) {
+      if (resolved !== `\0${id}`) return null
+      this.addWatchFile(entry)
+      const { output } = await bundle({ input: entry, platform: 'browser', logLevel: 'warn', write: false, output: { format: 'iife', minify: true } })
+      return `export default ${JSON.stringify(output[0].code)}`
+    }
+  }
+}
+
 export default defineConfig({
   main: {
     resolve: { alias: shared },
+    plugins: [cookiesContent()],
     // Extension libs stay external: they resolve their own preload files from node_modules at runtime.
     build: { externalizeDeps: true }
   },

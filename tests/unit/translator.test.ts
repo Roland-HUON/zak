@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseResponse, splitText, translateText, type Fetcher } from '../../src/main/tools/translator'
-import { languageMenu, languageName, normalizeTools, withRecent } from '../../src/shared/tools'
+import { cookieHosts, isCookieHostExcluded, languageMenu, languageName, normalizeTools, withRecent } from '../../src/shared/tools'
 
 /** Answers like clients5 does: one [translation, source] per `q`, here the text in capitals. */
 function fakeGoogle(calls: string[][] = []): Fetcher {
@@ -49,13 +49,14 @@ describe('translator', () => {
 describe('tools settings', () => {
   it('falls back to the defaults for anything unknown', () => {
     const record = { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false, autoShare: false, publicLink: true, driveClientId: '', driveClientSecret: '' }
-    expect(normalizeTools(undefined)).toEqual({ translate: { enabled: true, target: '', recent: [] }, screenshot: { enabled: true }, record, colors: { enabled: true, format: 'hex' } })
+    expect(normalizeTools(undefined)).toEqual({ translate: { enabled: true, target: '', recent: [] }, screenshot: { enabled: true }, record, colors: { enabled: true, format: 'hex' }, cookies: { enabled: true, action: 'reject', exclude: [] } })
     expect(
       normalizeTools({
         translate: { enabled: false, target: 'xx', recent: ['en', 'en', 'zz', 'de'] },
         screenshot: { enabled: false },
         record: { enabled: false, camera: false, cameraLabel: 'FaceTime HD', micLabel: 3, systemAudio: true, publicLink: false, driveClientId: ' id.apps.googleusercontent.com ' },
-        colors: { enabled: false, format: 'cmyk' }
+        colors: { enabled: false, format: 'cmyk' },
+        cookies: { enabled: false, action: 'whatever', exclude: ['https://www.Exemple.fr/page', 'exemple.fr', 'pas un site', 7] }
       })
     ).toEqual({
       translate: { enabled: false, target: '', recent: ['en', 'de'] },
@@ -72,8 +73,18 @@ describe('tools settings', () => {
         driveClientId: 'id.apps.googleusercontent.com',
         driveClientSecret: ''
       },
-      colors: { enabled: false, format: 'hex' }
+      colors: { enabled: false, format: 'hex' },
+      cookies: { enabled: false, action: 'reject', exclude: ['exemple.fr'] }
     })
+  })
+
+  it('reads the sites whose cookie banner is left alone, however they are typed', () => {
+    expect(cookieHosts('https://www.Exemple.fr/page, sous.autre-site.com ; exemple.fr\nlocalhost:3000 pas_un_site')).toEqual(['exemple.fr', 'sous.autre-site.com', 'localhost'])
+    expect(cookieHosts(undefined)).toEqual([])
+    expect(normalizeTools({ cookies: { action: 'accept' } }).cookies).toEqual({ enabled: true, action: 'accept', exclude: [] })
+    expect(isCookieHostExcluded('www.exemple.fr', ['exemple.fr'])).toBe(true)
+    expect(isCookieHostExcluded('compte.exemple.fr', ['exemple.fr'])).toBe(true)
+    expect(isCookieHostExcluded('pasexemple.fr', ['exemple.fr'])).toBe(false)
   })
 
   it('keeps the last languages chosen first, four at most', () => {
