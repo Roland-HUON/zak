@@ -8,8 +8,6 @@ export interface RecordingRow {
   createdAt: number
   duration: number
   thumbnail: string | null
-  driveId: string | null
-  link: string | null
 }
 
 interface Row {
@@ -19,8 +17,6 @@ interface Row {
   created_at: number
   duration: number
   thumbnail: string | null
-  drive_id: string | null
-  link: string | null
 }
 
 const toRecording = (row: Row): RecordingRow => ({
@@ -29,21 +25,19 @@ const toRecording = (row: Row): RecordingRow => ({
   name: row.name,
   createdAt: row.created_at,
   duration: row.duration,
-  thumbnail: row.thumbnail,
-  driveId: row.drive_id,
-  link: row.link
+  thumbnail: row.thumbnail
 })
 
-/** Screen recordings made with Zak (CLAUDE.md §6.8), and their link once shared on Drive. */
+/** Screen recordings made with Zak (CLAUDE.md §6.8). */
 export class RecordingsStore {
   constructor(private readonly db: Db) {}
 
   list(): RecordingRow[] {
-    return (this.db.prepare('SELECT * FROM recordings ORDER BY created_at DESC').all() as Row[]).map(toRecording)
+    return (this.db.prepare('SELECT id, path, name, created_at, duration, thumbnail FROM recordings ORDER BY created_at DESC').all() as Row[]).map(toRecording)
   }
 
   get(id: string): RecordingRow | null {
-    const row = this.db.prepare('SELECT * FROM recordings WHERE id = ?').get(id) as Row | undefined
+    const row = this.db.prepare('SELECT id, path, name, created_at, duration, thumbnail FROM recordings WHERE id = ?').get(id) as Row | undefined
     return row ? toRecording(row) : null
   }
 
@@ -53,10 +47,6 @@ export class RecordingsStore {
       .prepare('INSERT INTO recordings (id, path, name, created_at, duration, thumbnail) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, path, name, Date.now(), Math.max(0, Math.round(duration)), thumbnail)
     return this.get(id)!
-  }
-
-  setShared(id: string, driveId: string | null, link: string | null): void {
-    this.db.prepare('UPDATE recordings SET drive_id = ?, link = ? WHERE id = ?').run(driveId, link, id)
   }
 
   /** Off the list (the file itself stays where it is). */

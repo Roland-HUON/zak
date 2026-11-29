@@ -18,7 +18,6 @@ import { colorRoutes } from './tools/colorRoutes'
 import { Recordings } from './tools/Recordings'
 import { recordingRoutes } from './tools/recordingRoutes'
 import { RecordingsStore } from './store/recordings'
-import { GoogleDrive } from './drive/GoogleDrive'
 import { ExtensionsHost } from './extensions/ExtensionsHost'
 import { PipController } from './pip/PipController'
 import { MiniPlayer } from './pip/MiniPlayer'
@@ -257,8 +256,6 @@ function registerIpc({ windows, sidebar, favorites, history, settings, find, zoo
   handle('record:setup', (e) => recordTool.setup(e.sender))
   handle('record:begin', (e, extension) => recordTool.open(e.sender, extension))
   handle('record:finish', (e, thumbnail, seconds) => recordTool.finish(e.sender, thumbnail, seconds))
-  handle('recordings:share', (e, id) => void recordings.share(id, windowOf(e)))
-  handle('recordings:copyLink', (_e, id) => recordings.copyLink(id))
   handle('recordings:open', (e) => recordings.openPage(windowOf(e)))
   handle('record:discard', (e) => recordTool.discard(e.sender))
   handle('omnibox:suggest', (_e, text) => suggest(text, settings.getGeneral().searchEngine, favorites, history))
@@ -333,11 +330,7 @@ app.whenReady().then(async () => {
   const colorsStore = new ColorsStore(db)
   const colorTool = new ColorTool(settings, windows, colorsStore)
   windows.colorTool = colorTool
-  const drive = new GoogleDrive(app.getPath('userData'), () => {
-    const { driveClientId, driveClientSecret } = settings.getTools().record
-    return { id: driveClientId, secret: driveClientSecret }
-  })
-  const recordings = new Recordings(new RecordingsStore(db), drive, settings, windows)
+  const recordings = new Recordings(new RecordingsStore(db))
   recordTool.recordings = recordings
   const favorites = new FavoritesStore(db)
   const history = new HistoryStore(db)
@@ -383,6 +376,7 @@ app.whenReady().then(async () => {
       sidebar,
       settings,
       mods,
+      extensions: () => extensions,
       applySettings: applyTheme
     })
   )
@@ -555,7 +549,7 @@ app.whenReady().then(async () => {
       return settings.setTools({ ...tools, cookies: { ...tools.cookies, ...patch } })
     },
     ...colorRoutes(colorsStore, colorTool, settings, windows),
-    ...recordingRoutes(recordings, drive, settings, windows, recordTool),
+    ...recordingRoutes(recordings, windows, recordTool),
     'extensions/bar': () => settings.getExtensionBar(),
     'extensions/setBar': (bar) => sidebar.change(() => settings.setExtensionBar(bar)),
     'extensions/setEnabled': async ({ id, enabled }) => {
@@ -580,6 +574,11 @@ app.whenReady().then(async () => {
     },
     'extensions/reload': async ({ id }) => {
       await extensions.reload(id)
+      return null
+    },
+    'extensions/requests': () => ({ requests: extensions.ownRequests(), revision: extensions.revision }),
+    'extensions/answerRequest': async ({ folder, allow }) => {
+      await extensions.answerOwn(folder, allow)
       return null
     },
     'settings/get': () => ({

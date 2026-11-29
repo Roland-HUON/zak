@@ -17,7 +17,7 @@ import type {
   ZakToolId
 } from './tools'
 import type { BrandFolder, BrandKit, BrandKitSummary, ColorFormat, SavedColor } from './colors'
-import type { DriveStatus, RecordingsPageState, RecordingUpload } from './recordings'
+import type { RecordingsPageState } from './recordings'
 import type { MediaAction, MediaState } from './media'
 import type {
   MiniPlayerAction,
@@ -33,6 +33,7 @@ import type {
   ModInfo,
   ProfileInfo,
   TabGroupInfo,
+  OwnExtensionRequest,
   SavePasswordChoice,
   SavedLogin,
   AppearanceState,
@@ -193,9 +194,6 @@ export interface InvokeChannels {
   'record:begin': { args: [extension: 'mp4' | 'webm']; result: void }
   /** Recorder controls only: the file is complete (after the last chunk); its first picture and length (s). */
   'record:finish': { args: [thumbnail: string | null, seconds: number]; result: void }
-  /** A recording's thumbnail: share it through Google Drive (signing in first if needed), the link copied. */
-  'recordings:share': { args: [id: string]; result: void }
-  'recordings:copyLink': { args: [id: string]; result: void }
   /** zak://recordings in the window. */
   'recordings:open': { args: []; result: void }
   /** Recorder controls only: the recording is thrown away (the file goes). */
@@ -246,8 +244,6 @@ export interface EventChannels {
   'media:state': MediaState | null
   /** Recorder controls only: stop, pause, resume or throw away (the menu, the sidebar icon). */
   'record:command': RecorderCommand
-  /** Overlay: a recording's upload to Drive moved on. */
-  'recordings:upload': RecordingUpload
 }
 
 export type InvokeChannel = keyof InvokeChannels
@@ -326,8 +322,6 @@ export const INVOKE_CHANNELS = [
   'record:begin',
   'record:finish',
   'record:discard',
-  'recordings:share',
-  'recordings:copyLink',
   'recordings:open',
   'miniplayer:state',
   'miniplayer:action',
@@ -348,8 +342,7 @@ export const EVENT_CHANNELS = [
   'find:result',
   'downloads:state',
   'media:state',
-  'record:command',
-  'recordings:upload'
+  'record:command'
 ] as const satisfies readonly EventChannel[]
 
 /** What an eyedropper window shows: its screen's picture, and the pointer (window coordinates). */
@@ -424,6 +417,10 @@ export interface InternalApiRoutes {
   /** « Charger une extension non empaquetée… » (folder picker); null when cancelled. */
   'extensions/loadUnpacked': { body: null; result: string | null }
   'extensions/reload': { body: { id: string }; result: null }
+  /** Home-made extensions (made by an agent through the MCP) waiting to be allowed, and the answer. */
+  /** `revision` changes whenever an extension is loaded or unloaded: the page lists them again. */
+  'extensions/requests': { body: null; result: { requests: OwnExtensionRequest[]; revision: number } }
+  'extensions/answerRequest': { body: { folder: string; allow: boolean }; result: null }
   /** Zak's own tools (CLAUDE.md §6.8), on zak://extensions. */
   'extensions/tools': { body: null; result: ToolsSettings }
   'extensions/setTranslate': { body: Partial<Pick<TranslateSettings, 'enabled' | 'target'>>; result: ToolsSettings }
@@ -519,25 +516,12 @@ export interface InternalApiRoutes {
   'colors/updateFolder': { body: { id: string; name: string; emoji: string | null }; result: BrandFolder[] }
   /** The folder goes, its kits stay (out of any folder). */
   'colors/removeFolder': { body: { id: string }; result: BrandFolder[] }
-  /** zak://recordings (CLAUDE.md §6.8): the screen recordings, and sharing them through Google Drive. */
+  /** zak://recordings (CLAUDE.md §6.8): the screen recordings. */
   'recordings/state': { body: null; result: RecordingsPageState }
-  /** Starts sharing (or copies the link of one already shared); the page follows the upload in `state`. */
-  'recordings/share': { body: { id: string }; result: null }
-  'recordings/copyLink': { body: { id: string }; result: null }
   'recordings/reveal': { body: { id: string }; result: null }
   'recordings/play': { body: { id: string }; result: null }
-  /** Off the list (the file stays); `fromDrive`: its shared copy goes too. */
-  'recordings/remove': { body: { id: string; fromDrive: boolean }; result: null }
-  /** The Drive copy goes (the link stops working). */
-  'recordings/unshare': { body: { id: string }; result: null }
-  /** Signs in to Google Drive (the Google page opens in a tab); resolves once done. */
-  'recordings/connect': { body: null; result: DriveStatus }
-  'recordings/disconnect': { body: null; result: DriveStatus }
-  'recordings/setOptions': {
-    body: { autoShare?: boolean; publicLink?: boolean; driveClientId?: string; driveClientSecret?: string }
-    result: RecordingsPageState
-  }
-  /** « Nouvel enregistrement »: the setup panel in the front window. */
+  /** Off the list (the file stays). */
+  'recordings/remove': { body: { id: string }; result: null }
   'recordings/record': { body: null; result: null }
   'passwords/list': { body: null; result: SavedLogin[] }
   'passwords/reveal': { body: { id: string }; result: string | null }
@@ -572,6 +556,8 @@ export const INTERNAL_API_ROUTES = [
   'extensions/openStore',
   'extensions/loadUnpacked',
   'extensions/reload',
+  'extensions/requests',
+  'extensions/answerRequest',
   'extensions/tools',
   'extensions/setTranslate',
   'extensions/setScreenshot',
@@ -636,15 +622,9 @@ export const INTERNAL_API_ROUTES = [
   'colors/updateFolder',
   'colors/removeFolder',
   'recordings/state',
-  'recordings/share',
-  'recordings/copyLink',
   'recordings/reveal',
   'recordings/play',
   'recordings/remove',
-  'recordings/unshare',
-  'recordings/connect',
-  'recordings/disconnect',
-  'recordings/setOptions',
   'recordings/record',
   'passwords/list',
   'passwords/reveal',

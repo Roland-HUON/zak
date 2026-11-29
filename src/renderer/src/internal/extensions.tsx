@@ -1,7 +1,7 @@
 import '../lib/lang'
-import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { ExtensionBarSettings, ExtensionInfo } from '@shared/types'
+import type { ExtensionBarSettings, ExtensionInfo, OwnExtensionRequest } from '@shared/types'
 import { barToolOf, toolBarId } from '@shared/extensionBar'
 import { COLORS_PAGE_URL, RECORDINGS_PAGE_URL, SETTINGS_PAGE_URL, type InternalApiRoutes } from '@shared/ipc'
 import { COLOR_FORMATS, type ColorFormat } from '@shared/colors'
@@ -22,6 +22,7 @@ function ExtensionsPage(): JSX.Element {
   const [extensions, setExtensions] = useState<ExtensionInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [bar, setBar] = useState<ExtensionBarSettings | null>(null)
+  const [requests, setRequests] = useState<OwnExtensionRequest[]>([])
 
   const saveBar = (next: ExtensionBarSettings): void => {
     setBar(next)
@@ -57,6 +58,26 @@ function ExtensionsPage(): JSX.Element {
       .catch((err: unknown) => setError(String(err)))
   }, [])
 
+  // An agent asks to load an extension while the page is open: its request shows up by itself,
+  // and the list follows once it is answered (or the extension changed).
+  useEffect(() => {
+    let shown = ''
+    const check = (): void => {
+      if (document.visibilityState !== 'visible') return
+      void callInternal('extensions/requests', null)
+        .then((next) => {
+          setRequests(next.requests)
+          const key = JSON.stringify(next)
+          if (key !== shown) refresh()
+          shown = key
+        })
+        .catch(() => {})
+    }
+    check()
+    const timer = window.setInterval(check, 1500)
+    return () => window.clearInterval(timer)
+  }, [refresh])
+
   useEffect(() => {
     refresh()
     // Installed from the Web Store in another tab meanwhile: refresh when coming back.
@@ -85,6 +106,20 @@ function ExtensionsPage(): JSX.Element {
 
       <Notice notice={null} error={error} />
 
+      {requests.map((request) => (
+        <OwnRequest
+          key={request.folder}
+          request={request}
+          answer={(allow) =>
+            run(
+              callInternal('extensions/answerRequest', { folder: request.folder, allow }).then(() =>
+                callInternal('extensions/requests', null).then((next) => setRequests(next.requests))
+              )
+            )
+          }
+        />
+      ))}
+
       <ZakTools icon={icon} />
 
       <SectionHead
@@ -112,7 +147,93 @@ function ExtensionsPage(): JSX.Element {
         ))}
       </ul>
       <p className="m-0 mt-4 text-[11px] text-cream-sub">{t('Les extensions Chrome sont actives dans les fenêtres normales, pas en navigation privée.')}</p>
+      <MadeToMeasure />
     </ToolPage>
+  )
+}
+
+/**
+ * A home-made extension, written by an agent through the MCP server, before it runs: what it may
+ * reach, in plain words. Also shown when an extension already allowed asks for more.
+ */
+function OwnRequest({ request, answer }: { request: OwnExtensionRequest; answer: (allow: boolean) => void }): JSX.Element {
+  const sites =
+    request.sites === null
+      ? t('Peut lire et modifier toutes les pages que tu visites.')
+      : request.sites.length === 0
+        ? t('Ne touche à aucune page.')
+        : t('Peut lire et modifier les pages de : {sites}', { sites: request.sites.join(', ') })
+  // The page may be scrolled down when the agent asks: the request comes to the user.
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    // Not returned: this Chromium's scrollIntoView gives a promise, which is no cleanup function.
+    card.current?.scrollIntoView({ block: 'center' })
+  }, [])
+  return (
+    <section
+      ref={card}
+      role="alertdialog"
+      aria-label={t('Demande d’installation de {name}', { name: request.name })}
+      data-testid="extension-request"
+      className="mb-4 flex flex-col gap-2.5 rounded-[10px] border border-iris bg-iris-bg p-4 text-[12px]"
+    >
+      <h2 className="m-0 text-[13px] font-medium">
+        {request.update ? t('« {name} » demande de nouveaux accès', { name: request.name }) : t('Installer « {name} » ?', { name: request.name })}
+      </h2>
+      {request.description && <p className="m-0 text-cream-sub">{request.description}</p>}
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-[18px]">
+        <li className={request.sites === null ? 'font-medium' : ''}>{sites}</li>
+        {request.apis.length > 0 && (
+          <li>
+            {t('Permissions :')} <span className="font-mono text-[11px]">{request.apis.join(', ')}</span>
+          </li>
+        )}
+      </ul>
+      <p className="m-0 truncate font-mono text-[10px] text-cream-sub" title={request.path}>
+        {t('Écrite par un agent (Claude Code, Codex…) dans {path}', { path: request.path })}
+      </p>
+      <div className="flex items-center gap-2">
+        <ToolButton kind="primary" onClick={() => answer(true)}>
+          {t('Autoriser')}
+        </ToolButton>
+        <ToolButton kind="ghost" onClick={() => answer(false)}>
+          {t('Refuser')}
+        </ToolButton>
+      </div>
+    </section>
+  )
+}
+
+/** An extension of one's own: what to ask Claude Code or Codex, once connected to Zak. */
+function MadeToMeasure(): JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const prompt = t('Crée-moi une extension pour Zak qui [décris ce qu’elle doit faire]. Lis d’abord get_extension_guide.')
+  return (
+    <>
+      <SectionHead title={t('Une extension sur mesure')} />
+      <div className="flex flex-col gap-3 rounded-[10px] border border-cream-edge bg-field p-4 text-[12px]" data-testid="made-to-measure">
+        <p className="m-0 leading-[1.6]">
+          {t('Demande-la à Claude Code ou Codex : il l’écrit, tu l’autorises ici, et elle se met à jour à chaque retouche.')}{' '}
+          <a href={`${SETTINGS_PAGE_URL}#mcp`} className="text-iris-text underline">
+            {t('Connecter un agent à Zak')}
+          </a>
+        </p>
+        <p className="m-0 rounded-[8px] bg-raised px-3 py-2 font-mono text-[11px] leading-[1.6] select-all">{prompt}</p>
+        <div>
+          <ToolButton
+            icon="copy"
+            onClick={() =>
+              void navigator.clipboard.writeText(prompt).then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1500)
+              })
+            }
+          >
+            {copied ? t('Copié') : t('Copier la demande')}
+          </ToolButton>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -300,9 +421,9 @@ function ZakTools({ icon }: { icon: (id: string) => IconChoice | null }): JSX.El
         >
           <SidebarIcon choice={icon(toolBarId('record'))} name={t('Enregistrement de l’écran')} />
           <Shortcut keys={isMac ? '⌘ ⇧ E' : t('Ctrl+Maj+E')} />
-          <p className="m-0 text-[11px] text-cream-sub">{t('La vidéo est enregistrée dans tes téléchargements. Rien ne quitte ton ordinateur tant que tu ne la partages pas.')}</p>
+          <p className="m-0 text-[11px] text-cream-sub">{t('La vidéo est enregistrée dans tes téléchargements. Rien ne quitte ton ordinateur.')}</p>
           <a href={RECORDINGS_PAGE_URL} className={link}>
-            {t('Mes enregistrements et le partage Google Drive')}
+            {t('Mes enregistrements')}
           </a>
         </ToolRow>
 

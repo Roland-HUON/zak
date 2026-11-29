@@ -3,7 +3,6 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { clipboard, ClipboardItem, nativeImage, shell, type MenuItemConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import type { Rect } from '@shared/types'
 import type { ScreenshotMode } from '@shared/tools'
-import type { RecordingShare } from '@shared/recordings'
 import type { SettingsStore } from '../store/settings'
 import type { BrowserWindowHandle } from '../windows/WindowManager'
 import { uniquePath } from '../downloads/DownloadsManager'
@@ -76,7 +75,7 @@ export class ScreenshotTool {
    * The thumbnail of a file just made (a screenshot, or a screen recording: `video`) in the bottom
    * corner of the window's page, a few seconds: drag it out, or show it in the Finder.
    */
-  showFile(handle: BrowserWindowHandle, path: string, image: NativeImage, video: boolean, recording?: { id: string; share: RecordingShare }): void {
+  showFile(handle: BrowserWindowHandle, path: string, image: NativeImage, video: boolean, recording?: { id: string }): void {
     // Dragging needs an icon: a blank one when there is no picture.
     const icon = image.isEmpty() ? nativeImage.createFromBitmap(Buffer.alloc(16 * 16 * 4), { width: 16, height: 16 }) : image.resize({ width: 96 })
     this.last = { path, icon }

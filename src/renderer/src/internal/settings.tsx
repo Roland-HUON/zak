@@ -890,7 +890,12 @@ const MCP_TOOL_LABELS: Record<string, () => string> = {
   get_appearance: () => t('Lire les couleurs et les polices'),
   update_appearance: () => t('Changer les couleurs et les polices'),
   list_mods: () => t('Lister les mods'),
-  use_mod: () => t('Utiliser un mod (thème, page Nouvel onglet)')
+  use_mod: () => t('Utiliser un mod (thème, page Nouvel onglet)'),
+  get_extension_guide: () => t('Lire le guide pour écrire une extension'),
+  create_extension: () => t('Créer le dossier d’une extension sur mesure'),
+  list_extensions: () => t('Lister les extensions sur mesure'),
+  load_extension: () => t('Charger une extension sur mesure (tu l’autorises dans Zak)'),
+  get_extension_logs: () => t('Lire les erreurs d’une extension sur mesure')
 }
 
 /** The tools of the running server: what an agent connected to Zak can do. */

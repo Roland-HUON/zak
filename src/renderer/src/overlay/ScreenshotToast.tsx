@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { OverlayRequest } from '@shared/types'
-import type { RecordingShare } from '@shared/recordings'
 import { t } from '@shared/i18n'
 import { IconButton, panelClass, Success, ToolButton } from '../tools/ui'
 import { useFitHeight } from '../tools/useFitHeight'
@@ -17,29 +16,19 @@ const SHOWN_MS = 6000
 export function ScreenshotToast({ request }: { request: Extract<OverlayRequest, { kind: 'screenshot-done' }> }): JSX.Element {
   const [hovered, setHovered] = useState(false)
   const recording = request.recording
-  const [share, setShare] = useState<RecordingShare | null>(recording?.share ?? null)
   /** Copied again from here: said only once it is done. */
   const [recopied, setRecopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const card = useFitHeight<HTMLDivElement>('screenshot-done')
   const hide = (): void => void api.invoke('overlay:hide', 'screenshot-done')
 
-  // The recording's upload to Drive, as it goes.
   useEffect(() => {
-    if (!recording) return
-    return api.on('recordings:upload', (upload) => {
-      if (upload.id === recording.id) setShare(upload.share)
-    })
-  }, [recording?.id])
-
-  useEffect(() => {
-    // Stays while it uploads (and a little longer once the link is copied).
-    if (hovered || share?.state === 'uploading') return
-    timer.current = setTimeout(hide, share?.state === 'done' || share?.state === 'error' ? SHOWN_MS * 2 : SHOWN_MS)
+    if (hovered) return
+    timer.current = setTimeout(hide, SHOWN_MS)
     return () => {
       if (timer.current) clearTimeout(timer.current)
     }
-  }, [hovered, share?.state])
+  }, [hovered])
 
   const isMac = navigator.platform.startsWith('Mac')
   const reveal = isMac ? t('Afficher dans le Finder') : t('Afficher dans le dossier')
@@ -77,19 +66,11 @@ export function ScreenshotToast({ request }: { request: Extract<OverlayRequest, 
       </div>
 
       {recording ? (
-        <div className="flex flex-col gap-3.5" data-testid="recording-share" data-state={share?.state ?? 'none'}>
-          {share && share.state !== 'none' && <ShareStatus id={recording.id} share={share} />}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {share && (share.state === 'none' || share.state === 'error') && (
-              <ToolButton kind="primary" icon="link" onClick={() => void api.invoke('recordings:share', recording.id)}>
-                {share.state === 'error' ? t('Réessayer') : t('Partager via Drive')}
-              </ToolButton>
-            )}
-            <ToolButton icon="clapperboard" onClick={() => void api.invoke('recordings:open').then(hide)}>
-              {t('Mes vidéos')}
-            </ToolButton>
-            <IconButton icon="folder-open" label={reveal} onClick={() => void api.invoke('tools:screenshotReveal').then(hide)} />
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ToolButton kind="primary" icon="clapperboard" onClick={() => void api.invoke('recordings:open').then(hide)}>
+            {t('Mes vidéos')}
+          </ToolButton>
+          <IconButton icon="folder-open" label={reveal} onClick={() => void api.invoke('tools:screenshotReveal').then(hide)} />
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -106,35 +87,5 @@ export function ScreenshotToast({ request }: { request: Extract<OverlayRequest, 
         </div>
       )}
     </div>
-  )
-}
-
-/** A recording's Drive line: its upload as it goes, the link once there, or what went wrong. */
-function ShareStatus({ id, share }: { id: string; share: RecordingShare }): JSX.Element {
-  if (share.state === 'uploading') {
-    return (
-      <div className="flex items-center gap-2" role="status">
-        <span className="text-[11px] text-cream-sub">{t('Envoi sur Google Drive…')}</span>
-        <span className="h-1 flex-1 overflow-hidden rounded-full bg-field">
-          <span className="block h-full rounded-full bg-iris transition-[width]" style={{ width: `${Math.round(share.progress * 100)}%` }} />
-        </span>
-        <span className="w-9 text-right font-mono text-[10px] text-cream-sub">{Math.round(share.progress * 100)} %</span>
-      </div>
-    )
-  }
-  if (share.state === 'done') {
-    return (
-      <div className="flex items-center gap-2">
-        <Success className="min-w-0 flex-1">{t('Lien copié')}</Success>
-        <ToolButton icon="copy" onClick={() => void api.invoke('recordings:copyLink', id)}>
-          {t('Copier le lien')}
-        </ToolButton>
-      </div>
-    )
-  }
-  return (
-    <p className="m-0 line-clamp-2 text-[11px] text-pink-button dark:text-pink-soft" role="alert">
-      {share.error}
-    </p>
   )
 }

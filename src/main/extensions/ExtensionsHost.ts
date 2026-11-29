@@ -1,14 +1,44 @@
-import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { t } from '@shared/i18n'
-import { join } from 'node:path'
-import { app, session, type Session } from 'electron'
+import { basename, dirname, join } from 'node:path'
+import { app, session, webContents, type Session } from 'electron'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
-import type { ExtensionInfo } from '@shared/types'
+import type { ExtensionInfo, OwnExtensionRequest } from '@shared/types'
+import { EXTENSIONS_PAGE_URL } from '@shared/ipc'
 import type { SettingsStore } from '../store/settings'
 import type { WindowManager } from '../windows/WindowManager'
 import { ExtensionWorkerBridge } from './ExtensionWorkerBridge'
 import { iconDataUrl, localize, optionsPage, readMessages, type Manifest } from './manifest'
+import { accessApis, accessSites, extensionAccess, extensionSlug, newAccess, scaffold, type AccessManifest } from './access'
+
+/** A line of an extension's console (service worker, popup, content script). */
+export interface ExtensionLog {
+  at: string
+  level: 'debug' | 'info' | 'warning' | 'error'
+  message: string
+  /** File and line inside the extension. */
+  source: string
+}
+
+/** A home-made extension, as the MCP tools describe it. */
+export interface OwnExtension {
+  folder: string
+  path: string
+  name: string
+  version: string
+  /** loaded: running · waiting: the user must allow it in Zak · off: switched off · error: didn't load · new: never loaded. */
+  state: 'loaded' | 'waiting' | 'off' | 'error' | 'new'
+  id: string | null
+  error: string | null
+  logs: number
+}
+
+export type LoadOutcome = { state: 'loaded'; id: string } | { state: 'refused' } | { state: 'waiting' }
+
+const LOG_LEVELS = ['debug', 'info', 'warning', 'error'] as const
+const MAX_LOGS = 200
+const FOLDER_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/
 
 const WEB_STORE_URL = 'https://chromewebstore.google.com/category/extensions'
 
@@ -103,12 +133,21 @@ export class ExtensionsHost {
     })
 
     this.unloadDisabled()
+    this.keepLogs()
+    const changed = (): void => void this.revision++
+    this.browsingSession.extensions.on('extension-loaded', changed)
+    this.browsingSession.extensions.on('extension-unloaded', changed)
+    this.browsingSession.extensions.on('extension-ready', changed)
     for (const path of this.settings.getUnpackedExtensions()) {
-      if (existsSync(join(path, 'manifest.json'))) await this.loadFolder(path).catch((err) => console.warn('[extensions]', path, err))
+      // A home-made one that now asks for more than was allowed waits for the user.
+      if (existsSync(join(path, 'manifest.json')) && this.allowed(path)) await this.loadFolder(path).catch((err) => this.failed(path, err))
     }
   }
 
   // ── Unpacked extensions: a folder with a manifest.json, written by hand or by an AI agent ──
+
+  /** Bumped whenever an extension is loaded or unloaded (a reload does both): zak://extensions follows. */
+  revision = 0
 
   /** id → folder of the extensions loaded unpacked. */
   private readonly unpacked = new Map<string, string>()
@@ -126,8 +165,16 @@ export class ExtensionsHost {
   async reload(id: string): Promise<void> {
     const path = this.unpacked.get(id)
     if (!path) return
-    this.browsingSession.extensions.removeExtension(id)
-    await this.browsingSession.extensions.loadExtension(path, { allowFileAccess: true })
+    if (this.browsingSession.extensions.getExtension(id)) this.browsingSession.extensions.removeExtension(id)
+    // Changed to ask for more than the user allowed: it stays unloaded until they answer.
+    if (!this.allowed(path)) return
+    try {
+      await this.browsingSession.extensions.loadExtension(path, { allowFileAccess: true })
+      this.loadErrors.delete(path)
+    } catch (err) {
+      this.failed(path, err)
+      throw err
+    }
   }
 
   private async loadFolder(path: string): Promise<string> {
@@ -150,6 +197,234 @@ export class ExtensionsHost {
     return ext.id
   }
 
+  // ── « Mes extensions »: made by Claude Code or Codex through the MCP server ─────────────────
+  // The agent writes a folder of the profile's `my-extensions`; nothing of it runs before the user
+  // allows, on zak://extensions, what it asks for. Asking for more later unloads it and asks again.
+
+  /** Where home-made extensions live, one folder each. */
+  readonly ownDir = join(app.getPath('userData'), 'my-extensions')
+  private readonly requests = new Map<string, { request: OwnExtensionRequest; access: string[]; waiters: ((outcome: LoadOutcome) => void)[] }>()
+  private readonly loadErrors = new Map<string, string>()
+  private readonly logs = new Map<string, ExtensionLog[]>()
+
+  /** A new folder with a working start (a button and its popup). */
+  createOwn(name: string, description: string): { folder: string; path: string } {
+    const folder = extensionSlug(name)
+    if (!FOLDER_NAME.test(folder)) throw new Error('Give the extension a name with letters or digits.')
+    const path = join(this.ownDir, folder)
+    if (existsSync(path)) throw new Error(`There is already an extension in ${path}: edit it, or pick another name.`)
+    mkdirSync(path, { recursive: true })
+    for (const [file, content] of Object.entries(scaffold(name.trim(), description.trim()))) writeFileSync(join(path, file), content)
+    return { folder, path }
+  }
+
+  listOwn(): OwnExtension[] {
+    let folders: string[] = []
+    try {
+      folders = readdirSync(this.ownDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && FOLDER_NAME.test(entry.name))
+        .map((entry) => entry.name)
+    } catch {
+      /* no home-made extension yet */
+    }
+    return folders.sort().map((folder) => {
+      const path = join(this.ownDir, folder)
+      const manifest = readManifest(path)
+      const id = this.idOf(path)
+      const error = this.loadErrors.get(path) ?? null
+      const state = this.requests.has(folder)
+        ? 'waiting'
+        : id && this.browsingSession.extensions.getExtension(id)
+          ? 'loaded'
+          : id && this.disabled.has(id)
+            ? 'off'
+            : error
+              ? 'error'
+              : 'new'
+      return { folder, path, name: manifest.name ?? folder, version: manifest.version ?? '', state, id, error, logs: id ? (this.logs.get(id)?.length ?? 0) : 0 }
+    })
+  }
+
+  /**
+   * Loads (or loads again) a home-made extension. The first time, and whenever it asks for more,
+   * the user answers on zak://extensions: waits for them up to `waitMs`.
+   */
+  async loadOwn(folder: string, waitMs: number): Promise<LoadOutcome> {
+    const path = this.ownPath(folder)
+    const access = extensionAccess(parseManifest(path))
+    const approved = this.settings.getApprovedExtensions()[folder]
+    if (approved && newAccess(approved, access).length === 0) {
+      this.dropRequest(folder, { state: 'waiting' })
+      return { state: 'loaded', id: await this.start(path) }
+    }
+    this.ask(folder, path, access, approved !== undefined)
+    this.showRequests()
+    return new Promise((resolve) => {
+      const entry = this.requests.get(folder)!
+      const timer = setTimeout(() => {
+        entry.waiters = entry.waiters.filter((w) => w !== done)
+        resolve({ state: 'waiting' })
+      }, waitMs)
+      const done = (outcome: LoadOutcome): void => {
+        clearTimeout(timer)
+        resolve(outcome)
+      }
+      entry.waiters.push(done)
+    })
+  }
+
+  /** What waits for an answer, for zak://extensions. */
+  ownRequests(): OwnExtensionRequest[] {
+    // A folder deleted meanwhile has nothing left to allow.
+    for (const [folder, entry] of this.requests) if (!existsSync(join(entry.request.path, 'manifest.json'))) this.dropRequest(folder, { state: 'refused' })
+    return [...this.requests.values()].map((entry) => entry.request)
+  }
+
+  /** « Autoriser » / « Refuser » on zak://extensions. */
+  async answerOwn(folder: string, allow: boolean): Promise<void> {
+    const entry = this.requests.get(folder)
+    if (!entry) return
+    const { path } = entry.request
+    if (!allow) {
+      this.dropRequest(folder, { state: 'refused' })
+      return
+    }
+    // The answer is for what was shown: a manifest changed meanwhile to ask for more asks again.
+    const now = extensionAccess(parseManifest(path))
+    if (newAccess(entry.access, now).length > 0) {
+      this.ask(folder, path, now, entry.request.update)
+      return
+    }
+    this.settings.setApprovedExtension(folder, entry.access)
+    try {
+      const id = await this.start(path)
+      this.dropRequest(folder, { state: 'loaded', id })
+    } catch (err) {
+      this.dropRequest(folder, { state: 'waiting' })
+      throw err
+    }
+  }
+
+  /** Console of a home-made extension (service worker, popup, options, content scripts), oldest first. */
+  ownLogs(folder: string, clear: boolean): { error: string | null; logs: ExtensionLog[] } {
+    const path = this.ownPath(folder)
+    const id = this.idOf(path)
+    const logs = id ? (this.logs.get(id) ?? []) : []
+    if (id && clear) this.logs.delete(id)
+    return { error: this.loadErrors.get(path) ?? null, logs }
+  }
+
+  private idOf(path: string): string | null {
+    for (const [id, folder] of this.unpacked) if (folder === path) return id
+    return null
+  }
+
+  /** The folder of a home-made extension, checked to be one (no path out of « Mes extensions »). */
+  private ownPath(folder: string): string {
+    const path = join(this.ownDir, folder)
+    if (!FOLDER_NAME.test(folder) || !existsSync(join(path, 'manifest.json'))) {
+      throw new Error(`No extension « ${folder} » in ${this.ownDir} (a folder with a manifest.json; see list_extensions).`)
+    }
+    if (dirname(realpathSync(path)) !== realpathSync(this.ownDir)) throw new Error(`${path} must be a real folder of ${this.ownDir}.`)
+    return path
+  }
+
+  /** Loads the folder, or loads it again if it is already known. Returns the extension's id. */
+  private async start(path: string): Promise<string> {
+    const known = this.idOf(path)
+    try {
+      if (!known) return await this.loadUnpacked(path)
+      if (this.disabled.delete(known)) this.saveDisabled()
+      await this.reload(known)
+      return known
+    } catch (err) {
+      this.failed(path, err)
+      throw err
+    }
+  }
+
+  private failed(path: string, err: unknown): void {
+    this.loadErrors.set(path, err instanceof Error ? err.message : String(err))
+    console.warn('[extensions]', path, err)
+  }
+
+  /**
+   * Whether the folder may run: always for a folder the user picked themselves; for a home-made
+   * one, only with what they allowed. Otherwise a request waits on zak://extensions.
+   */
+  private allowed(path: string): boolean {
+    if (dirname(path) !== this.ownDir) return true
+    const folder = basename(path)
+    let access: string[]
+    try {
+      access = extensionAccess(parseManifest(path))
+    } catch {
+      return true // not loadable anyway: loading reports the manifest's error
+    }
+    const approved = this.settings.getApprovedExtensions()[folder]
+    if (approved && newAccess(approved, access).length === 0) {
+      // Back within what was allowed: nothing left to ask.
+      this.dropRequest(folder, { state: 'waiting' })
+      return true
+    }
+    this.ask(folder, path, access, approved !== undefined)
+    return false
+  }
+
+  private ask(folder: string, path: string, access: string[], update: boolean): void {
+    const manifest = readManifest(path)
+    const messages = readMessages(path, manifest, [app.getLocale().replace('-', '_'), app.getLocale().split('-')[0]!])
+    const request: OwnExtensionRequest = {
+      folder,
+      path,
+      name: localize(manifest.name, messages) || folder,
+      description: localize(manifest.description, messages),
+      apis: accessApis(access),
+      sites: accessSites(access),
+      update
+    }
+    const waiters = this.requests.get(folder)?.waiters ?? []
+    this.requests.set(folder, { request, access, waiters })
+  }
+
+  private dropRequest(folder: string, outcome: LoadOutcome): void {
+    const entry = this.requests.get(folder)
+    if (!entry) return
+    this.requests.delete(folder)
+    entry.waiters.forEach((resolve) => resolve(outcome))
+  }
+
+  /** Brings zak://extensions in front, where the request is. */
+  private showRequests(): void {
+    const handle = this.windows.focusedNormal()
+    const open = handle.tabs.webContentsList().find((wc) => wc.getURL().startsWith(EXTENSIONS_PAGE_URL))
+    if (open) handle.tabs.activate(open.id)
+    else handle.tabs.create(EXTENSIONS_PAGE_URL)
+  }
+
+  /** Keeps the console of unpacked extensions: what an agent needs to fix its own code. */
+  private keepLogs(): void {
+    const keep = (sourceUrl: string, level: ExtensionLog['level'], message: string, line: number): void => {
+      if (!sourceUrl.startsWith('chrome-extension://')) return
+      const url = new URL(sourceUrl)
+      if (!this.unpacked.has(url.host)) return
+      const logs = this.logs.get(url.host) ?? []
+      logs.push({ at: new Date().toISOString(), level, message: message.slice(0, 2000), source: `${url.pathname.slice(1)}:${line}` })
+      this.logs.set(url.host, logs.slice(-MAX_LOGS))
+    }
+    this.browsingSession.serviceWorkers.on('console-message', (_event, details) => {
+      keep(details.sourceUrl, LOG_LEVELS[details.level] ?? 'info', details.message, details.lineNumber)
+    })
+    // Popups, option pages and content scripts (the script's own address tells which extension).
+    const watchConsole = (wc: Electron.WebContents): void => {
+      wc.on('console-message', (event) => {
+        if (wc.session === this.browsingSession) keep(event.sourceId, event.level, event.message, event.lineNumber)
+      })
+    }
+    webContents.getAllWebContents().forEach(watchConsole)
+    app.on('web-contents-created', (_event, wc) => watchConsole(wc))
+  }
+
   // ── zak://extensions ─────────────────────────────────────────────────────────
 
   list(): ExtensionInfo[] {
@@ -166,6 +441,7 @@ export class ExtensionsHost {
       if (!path) return
       this.disabled.delete(id)
       this.saveDisabled()
+      if (!this.allowed(path)) return
       await this.browsingSession.extensions.loadExtension(path)
     } else {
       const ext = this.browsingSession.extensions.getExtension(id)
@@ -185,6 +461,9 @@ export class ExtensionsHost {
       this.watchers.get(id)?.close()
       this.watchers.delete(id)
       this.settings.setUnpackedExtensions(this.settings.getUnpackedExtensions().filter((p) => p !== folder))
+      // A home-made one: removed, it asks again before running another time.
+      if (dirname(folder) === this.ownDir) this.settings.setApprovedExtension(basename(folder), null)
+      this.logs.delete(id)
       if (this.browsingSession.extensions.getExtension(id)) this.browsingSession.extensions.removeExtension(id)
       return
     }
@@ -243,5 +522,22 @@ function readManifest(path: string): Manifest {
     return JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8')) as Manifest
   } catch {
     return {}
+  }
+}
+
+/** The manifest, or an error an agent can act on (missing file, JSON that doesn't parse). */
+function parseManifest(path: string): AccessManifest {
+  let text: string
+  try {
+    text = readFileSync(join(path, 'manifest.json'), 'utf8')
+  } catch {
+    throw new Error(`No manifest.json in ${path}.`)
+  }
+  try {
+    const manifest = JSON.parse(text) as unknown
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('not an object')
+    return manifest as AccessManifest
+  } catch (err) {
+    throw new Error(`manifest.json of ${path} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`)
   }
 }

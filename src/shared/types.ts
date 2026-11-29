@@ -2,7 +2,6 @@ import type { Appearance } from './appearance'
 import type { LangSetting } from './languages'
 import type { ZakToolId } from './tools'
 import type { SavedColor } from './colors'
-import type { RecordingShare } from './recordings'
 import type { SearchEngine } from './url'
 
 export type TabId = number
@@ -199,7 +198,7 @@ export type FramedOverlayRequest =
    * The screenshot just taken (or the recording just made, `video`): its thumbnail (a data: URL),
    * copied (a screenshot) and saved. Doesn't take the focus.
    */
-  | { kind: 'screenshot-done'; frame: Rect; preview: string; name: string; video?: boolean; recording?: { id: string; share: RecordingShare } }
+  | { kind: 'screenshot-done'; frame: Rect; preview: string; name: string; video?: boolean; recording?: { id: string } }
   /** Screen recording (§6.8): what to record, camera and microphone, over the page. */
   | { kind: 'record-setup'; frame: Rect }
   /** « Couleurs » (§6.8): the color just picked, a brand kit being read, or why it can't be done. Doesn't take the focus. */
@@ -368,6 +367,24 @@ export interface McpState {
   url: string | null
   token: string
   error: string | null
+}
+
+/**
+ * A home-made extension (folder of « Mes extensions », written by Claude Code or Codex through the
+ * MCP) waiting for the user's answer on zak://extensions: what it may use.
+ */
+export interface OwnExtensionRequest {
+  /** Its folder name in « Mes extensions ». */
+  folder: string
+  name: string
+  description: string
+  path: string
+  /** API permissions it asks for (tabs, storage…). */
+  apis: string[]
+  /** Sites it can read and change; null = every site. */
+  sites: string[] | null
+  /** Already allowed with less: it now asks for more. */
+  update: boolean
 }
 
 /** A tool of Zak's MCP server, as agents see it (Réglages → MCP lists them). */

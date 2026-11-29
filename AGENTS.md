@@ -52,6 +52,14 @@ All three checks must pass before you finish.
   user flow.
 - Don't widen a feature beyond what CLAUDE.md describes for it; update CLAUDE.md when a decision
   changes.
+- Home-made extensions through the MCP server (`src/main/mcp/`, `ExtensionsHost`,
+  `src/main/extensions/access.ts`): an agent reads `get_extension_guide` (`mcp/extensionGuide.ts`,
+  kept in line with `docs/EXTENSIONS.md`), creates a folder in the profile's `my-extensions`
+  (`create_extension`) and calls `load_extension`. Nothing of it runs before the user clicks
+  « Autoriser » on `zak://extensions` (sites and permissions shown; what was allowed is kept in
+  `approvedExtensions`); a manifest that later asks for more unloads the extension until the user
+  answers again. `get_extension_logs` returns load errors and the extension's console. The other MCP
+  tools never give the content of pages, the history, passwords or cookies: keep it that way.
 - Zak's own tools (CLAUDE.md §6.8, `src/main/tools/`, `src/shared/tools.ts`) are built in, not
   Chrome extensions: each one has its switch under « Outils Zak » on `zak://extensions` and its
   settings under `tools` in `config.json`. Switched off, a tool leaves nothing behind (no menu item,
@@ -59,10 +67,8 @@ All three checks must pass before you finish.
   they are (`<span translate="no">`) and offers English for a text already in Zak's language;
   screenshots (⌘⇧2, page right-click) and screen recordings (⌘⇧E, Loom-like: camera bubble,
   mic, optional computer sound, `src/main/tools/RecordTool.ts`) stay local: clipboard / downloads
-  folder — until a recording is shared: `zak://recordings` lists them and uploads one to the
-  user's own Google Drive (`src/main/drive/GoogleDrive.ts`: OAuth PKCE + loopback, `drive.file`
-  scope only, token encrypted with safeStorage, resumable upload, link copied; setup in
-  `docs/DRIVE.md`). « Couleurs »
+  folder; `zak://recordings` lists the recordings (`src/main/tools/Recordings.ts`). Nothing is
+  uploaded: sharing a recording by a link is to come (a Cloudflare R2 bucket). « Couleurs »
   (`src/main/tools/ColorTool.ts`, `src/shared/colors.ts`, page `zak://colors`): an eyedropper
   anywhere on the screen (⌘⇧K; Electron has no EyeDropper API, so a picture of each screen is shown
   full screen with a magnifier) and the open site's brand kit (colors, fonts, text styles, buttons,

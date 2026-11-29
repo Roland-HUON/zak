@@ -207,8 +207,8 @@ export class RecordTool {
     const image = thumbnail?.startsWith('data:image/') ? nativeImage.createFromDataURL(thumbnail) : nativeImage.createEmpty()
     const handle = rec.handle.window.isDestroyed() ? this.windows.focusedNormal() : rec.handle
     const small = image.isEmpty() ? null : image.resize({ width: 480 }).toDataURL()
-    const recording = await this.recordings?.add(file.path, seconds, small)
-    this.screenshots.showFile(handle, file.path, image, true, recording && { id: recording.id, share: recording.share })
+    const recording = this.recordings?.add(file.path, seconds, small)
+    this.screenshots.showFile(handle, file.path, image, true, recording && { id: recording.id })
   }
 
   /** Controls only: thrown away, the file deleted. */

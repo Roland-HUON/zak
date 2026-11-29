@@ -1,6 +1,4 @@
 import type { InternalApiRoutes } from '@shared/ipc'
-import type { GoogleDrive } from '../drive/GoogleDrive'
-import type { SettingsStore } from '../store/settings'
 import type { WindowManager } from '../windows/WindowManager'
 import type { Recordings } from './Recordings'
 import type { RecordTool } from './RecordTool'
@@ -11,18 +9,10 @@ type Routes = {
   ) => InternalApiRoutes[R]['result'] | Promise<InternalApiRoutes[R]['result']>
 }
 
-/** zak://recordings (CLAUDE.md §6.8): the screen recordings and Google Drive sharing. */
-export function recordingRoutes(recordings: Recordings, drive: GoogleDrive, settings: SettingsStore, windows: WindowManager, recorder: RecordTool): Routes {
+/** zak://recordings (CLAUDE.md §6.8): the screen recordings. */
+export function recordingRoutes(recordings: Recordings, windows: WindowManager, recorder: RecordTool): Routes {
   return {
     'recordings/state': () => recordings.page(),
-    'recordings/share': ({ id }) => {
-      void recordings.share(id)
-      return null
-    },
-    'recordings/copyLink': ({ id }) => {
-      recordings.copyLink(id)
-      return null
-    },
     'recordings/reveal': ({ id }) => {
       recordings.reveal(id)
       return null
@@ -31,23 +21,9 @@ export function recordingRoutes(recordings: Recordings, drive: GoogleDrive, sett
       await recordings.play(id)
       return null
     },
-    'recordings/remove': async ({ id, fromDrive }) => {
-      await recordings.remove(id, fromDrive)
+    'recordings/remove': ({ id }) => {
+      recordings.remove(id)
       return null
-    },
-    'recordings/unshare': async ({ id }) => {
-      await recordings.unshare(id)
-      return null
-    },
-    'recordings/connect': async () => {
-      await recordings.connect()
-      return drive.status()
-    },
-    'recordings/disconnect': () => drive.disconnect(),
-    'recordings/setOptions': (patch) => {
-      const tools = settings.getTools()
-      settings.setTools({ ...tools, record: { ...tools.record, ...patch } })
-      return recordings.page()
     },
     'recordings/record': () => {
       recorder.start(windows.focusedNormal())

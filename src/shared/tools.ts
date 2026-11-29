@@ -68,16 +68,6 @@ export interface RecordSettings {
   micLabel: string
   /** The computer's own sound (a video playing, a call): Windows, and macOS 13+ (ScreenCaptureKit). */
   systemAudio: boolean
-  /** Each recording goes to Google Drive as soon as it is made (once Drive is connected). */
-  autoShare: boolean
-  /** Shared recordings can be watched by anyone with the link (otherwise: the Drive's owner only). */
-  publicLink: boolean
-  /**
-   * A Google OAuth client (« Desktop app ») of one's own, when the build has none: see
-   * docs/DRIVE.md. Not a secret for an installed app (Google says so), but kept out of the repo.
-   */
-  driveClientId: string
-  driveClientSecret: string
 }
 
 /**
@@ -117,7 +107,7 @@ export interface ToolsSettings {
 export const DEFAULT_TOOLS: ToolsSettings = {
   translate: { enabled: true, target: '', recent: [] },
   screenshot: { enabled: true },
-  record: { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false, autoShare: false, publicLink: true, driveClientId: '', driveClientSecret: '' },
+  record: { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false },
   colors: { enabled: true, format: 'hex' },
   cookies: { enabled: true, action: 'reject', exclude: [] }
 }
@@ -194,10 +184,6 @@ export function normalizeTools(raw: unknown): ToolsSettings {
       mic: record?.mic !== false,
       micLabel: id(record?.micLabel),
       systemAudio: record?.systemAudio === true,
-      autoShare: record?.autoShare === true,
-      publicLink: record?.publicLink !== false,
-      driveClientId: id(record?.driveClientId).trim(),
-      driveClientSecret: id(record?.driveClientSecret).trim()
     },
     colors: {
       enabled: colors?.enabled !== false,

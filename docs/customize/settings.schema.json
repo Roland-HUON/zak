@@ -138,6 +138,11 @@
       "items": { "type": "string" },
       "description": "Absolute paths of folders loaded as unpacked Chrome extensions (each with a manifest.json). Zak reloads them when their files change."
     },
+    "approvedExtensions": {
+      "type": "object",
+      "additionalProperties": { "type": "array", "items": { "type": "string" } },
+      "description": "Extensions of the profile's my-extensions folder (made by an AI agent through Zak's MCP server) allowed on zak://extensions: folder name → what the extension may use (api:<permission>, site:<match pattern>). Written by Zak when you click Allow; an extension that asks for more is unloaded until you allow it again."
+    },
     "tools": {
       "type": "object",
       "description": "Zak's own tools, on zak://extensions (Zak tools). A tool switched off leaves no menu item or button.",
@@ -167,11 +172,7 @@
             "cameraLabel": { "type": "string", "default": "", "description": "Camera chosen, by its name; empty = the system's." },
             "mic": { "type": "boolean", "default": true, "description": "Microphone on." },
             "micLabel": { "type": "string", "default": "", "description": "Microphone chosen, by its name; empty = the system's." },
-            "systemAudio": { "type": "boolean", "default": false, "description": "The computer's sound (Windows; macOS 13+), mixed with the microphone." },
-            "autoShare": { "type": "boolean", "default": false, "description": "Upload each recording to Google Drive as soon as it is made (once Drive is connected), the link copied." },
-            "publicLink": { "type": "boolean", "default": true, "description": "Shared recordings can be watched by anyone with the link." },
-            "driveClientId": { "type": "string", "default": "", "description": "A Google OAuth client (Desktop app) of your own, when the build has none (docs/DRIVE.md)." },
-            "driveClientSecret": { "type": "string", "default": "", "description": "Its client secret (not confidential for an installed app)." }
+            "systemAudio": { "type": "boolean", "default": false, "description": "The computer's sound (Windows; macOS 13+), mixed with the microphone." }
           }
         },
         "colors": {

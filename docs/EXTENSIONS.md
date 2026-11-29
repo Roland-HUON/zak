@@ -9,7 +9,7 @@
 |---|---|---|---|
 | uBlock Origin Lite | ✅ | ❌ blocage | Service worker OK depuis le stub `chrome.commands` (raccourcis inactifs). **Mais aucune pub bloquée** : uBO Lite filtre via `chrome.declarativeNetRequest`, qu'Electron expose (règles chargées) **sans l'appliquer** — API absente de la liste supportée par Electron, y compris sur `main`. Vaut pour tout bloqueur MV3. Voir « Bloqueur de pubs » ci-dessous. |
 | Dashlane | ✅ | ✅ connexion, ✅ autoremplissage (confirmé le 18/11) | Nouvel appareil → code reçu **par e-mail** (`RequestTokenVerification`), pas celui de l'appli d'authentification. Autoremplissage : nécessite le shim ci-dessous. Passkeys : voir limites. |
-| Loom | ⏭️ abandonné | | `chrome.desktopCapture` / `tabCapture` absents de la lib. Remplacé par l’enregistreur d’écran intégré (CLAUDE.md §6.8, `zak://recordings`, partage par Google Drive). |
+| Loom | ⏭️ abandonné | | `chrome.desktopCapture` / `tabCapture` absents de la lib. Remplacé par l’enregistreur d’écran intégré (CLAUDE.md §6.8, `zak://recordings`). |
 
 ## Page `zak://extensions`
 
@@ -50,6 +50,36 @@ manquante. Piste propre à terme : contribuer `tabs.onHighlighted` + la correcti
 
 Vérifié le 17/11 : sur `github.com/login`, Dashlane reçoit `updateTabActiveInfo [true]` au chargement et au retour
 sur l'onglet, et décore les champs identifiant / mot de passe.
+
+## Extensions sur mesure (écrites par un agent, via le MCP)
+
+Parcours (CLAUDE.md §11) : `get_extension_guide` → `create_extension` (dossier dans `my-extensions` du
+profil, squelette MV3 : bouton + popup, aucune permission) → l'agent écrit les fichiers →
+`load_extension` → Zak ouvre `zak://extensions` avec la demande → « Autoriser » → chargée et rechargée
+à chaque modification → `get_extension_logs`.
+
+- **Ce qui est demandé à l'utilisateur** (`src/main/extensions/access.ts`) : les permissions d'API et
+  les sites (`permissions`, `host_permissions`, leurs variantes `optional_*`, et les `matches` des
+  scripts de page). Les optionnelles comptent : rien ne redemande quand l'extension les réclame.
+- **Élargissement** : un manifeste qui demande plus que ce qui a été accordé (`approvedExtensions`
+  des réglages) décharge l'extension, au rechargement comme au démarrage, et la demande réapparaît.
+  Demander moins ne redemande rien. « Tous les sites » couvre un site précis, pas `file:///*`.
+- **La réponse vaut pour ce qui était affiché** : si le manifeste a changé entre l'affichage et le
+  clic, Zak redemande.
+- **Console** : messages du service worker (`session.serviceWorkers`), des popups, pages d'options et
+  scripts de page (adresse du script en `chrome-extension://<id>/`), 200 lignes par extension, pour
+  les extensions non empaquetées seulement.
+- **Limite assumée** : c'est un garde-fou pour les outils MCP. Un agent qui peut écrire dans le
+  profil peut aussi modifier `config.json` (`unpackedExtensions`, `approvedExtensions`).
+
+API vues par un service worker MV3 dans Zak (sondé le 29/11/2026, toutes permissions demandées) :
+`action`, `alarms`, `commands`, `contextMenus`, `cookies`, `declarativeNetRequest`, `dom`, `downloads`,
+`extension`, `i18n`, `management`, `notifications`, `offscreen`, `permissions`, `privacy`, `runtime`,
+`scripting`, `storage`, `tabs`, `topSites`, `webNavigation`, `webRequest`, `windows`. Absentes :
+`sidePanel`, `tabGroups`, `history`, `bookmarks`, `identity`. Présente ne veut pas dire fonctionnelle
+(`commands` et `declarativeNetRequest` ne font rien) : `alarms`, `scripting`, `offscreen` et `downloads`
+ne sont pas encore vérifiées, le guide le dit à l'agent. Le guide (`src/main/mcp/extensionGuide.ts`)
+est à tenir à jour avec ce registre.
 
 ## Limites connues
 

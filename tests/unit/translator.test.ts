@@ -48,13 +48,13 @@ describe('translator', () => {
 
 describe('tools settings', () => {
   it('falls back to the defaults for anything unknown', () => {
-    const record = { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false, autoShare: false, publicLink: true, driveClientId: '', driveClientSecret: '' }
+    const record = { enabled: true, camera: true, cameraLabel: '', mic: true, micLabel: '', systemAudio: false }
     expect(normalizeTools(undefined)).toEqual({ translate: { enabled: true, target: '', recent: [] }, screenshot: { enabled: true }, record, colors: { enabled: true, format: 'hex' }, cookies: { enabled: true, action: 'reject', exclude: [] } })
     expect(
       normalizeTools({
         translate: { enabled: false, target: 'xx', recent: ['en', 'en', 'zz', 'de'] },
         screenshot: { enabled: false },
-        record: { enabled: false, camera: false, cameraLabel: 'FaceTime HD', micLabel: 3, systemAudio: true, publicLink: false, driveClientId: ' id.apps.googleusercontent.com ' },
+        record: { enabled: false, camera: false, cameraLabel: 'FaceTime HD', micLabel: 3, systemAudio: true },
         colors: { enabled: false, format: 'cmyk' },
         cookies: { enabled: false, action: 'whatever', exclude: ['https://www.Exemple.fr/page', 'exemple.fr', 'pas un site', 7] }
       })
@@ -67,11 +67,7 @@ describe('tools settings', () => {
         cameraLabel: 'FaceTime HD',
         mic: true,
         micLabel: '',
-        systemAudio: true,
-        autoShare: false,
-        publicLink: false,
-        driveClientId: 'id.apps.googleusercontent.com',
-        driveClientSecret: ''
+        systemAudio: true
       },
       colors: { enabled: false, format: 'hex' },
       cookies: { enabled: false, action: 'reject', exclude: ['exemple.fr'] }

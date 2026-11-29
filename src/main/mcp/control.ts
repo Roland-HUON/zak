@@ -8,7 +8,12 @@ import type { SidebarController } from '../sidebar/SidebarController'
 import type { ModsManager } from '../mods/ModsManager'
 import type { BrowserWindowHandle, WindowManager } from '../windows/WindowManager'
 import { present } from '../windows/quietMode'
+import type { ExtensionsHost } from '../extensions/ExtensionsHost'
+import { extensionGuide } from './extensionGuide'
 import type { McpSettings, ZakControl } from './ZakMcpServer'
+
+/** How long load_extension waits for the user's answer (under the agents' own 60 s limit per call). */
+const LOAD_WAIT_MS = 45_000
 
 /** The MCP tools' view of the running Zak (see ZakControl for what is, and isn't, reachable). */
 export function zakControl(deps: {
@@ -17,6 +22,8 @@ export function zakControl(deps: {
   sidebar: SidebarController
   settings: SettingsStore
   mods: ModsManager
+  /** Created after the MCP server: asked for when a tool needs it. */
+  extensions: () => ExtensionsHost
   applySettings: (general: GeneralSettings) => void
 }): ZakControl {
   const { windows, favorites, sidebar, settings, mods } = deps
@@ -99,6 +106,19 @@ export function zakControl(deps: {
     selectMod: (kind, id) => {
       mods.select(kind, id)
       return { dir: mods.dir, mods: mods.list() }
-    }
+    },
+    extensionGuide: () => extensionGuide(deps.extensions().ownDir),
+    createExtension: (name, description) => ({
+      ...deps.extensions().createOwn(name, description),
+      next: 'Edit the files of this folder, then call load_extension with the folder name.'
+    }),
+    ownExtensions: () => ({ dir: deps.extensions().ownDir, extensions: deps.extensions().listOwn() }),
+    loadExtension: async (folder) => {
+      const outcome = await deps.extensions().loadOwn(folder, LOAD_WAIT_MS)
+      if (outcome.state === 'loaded') return { ...outcome, message: 'Loaded. Zak reloads it when its files change. Check get_extension_logs.' }
+      if (outcome.state === 'refused') return { ...outcome, message: 'The user refused this extension in Zak. Do not load it again unless they ask.' }
+      return { ...outcome, message: 'Zak shows the user what the extension asks for (Extensions page). Ask them to click Allow there, then call load_extension again.' }
+    },
+    extensionLogs: (folder, clear) => deps.extensions().ownLogs(folder, clear)
   }
 }

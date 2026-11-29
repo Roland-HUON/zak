@@ -11,8 +11,9 @@ import { NEWTAB_HEADLINE_SOURCES } from '@shared/types'
 
 /**
  * What the MCP tools can do with the running Zak (implemented in index.ts). Deliberately limited:
- * tabs (titles and addresses), groups, favorites, settings and mods. Never the content of pages,
- * the history, passwords or cookies.
+ * tabs (titles and addresses), groups, favorites, settings, mods and home-made extensions (which
+ * only run once the user allowed, in Zak, what they ask for). Never the content of pages, the
+ * history, passwords or cookies.
  */
 export interface ZakControl {
   windows(): unknown
@@ -28,6 +29,12 @@ export interface ZakControl {
   updateAppearance(patch: AppearancePatch, reset: boolean): unknown
   mods(): unknown
   selectMod(kind: 'theme' | 'newtab', id: string | null): unknown
+  /** Home-made extensions (extensions/ExtensionsHost.ts): nothing of them runs before the user allows it in Zak. */
+  extensionGuide(): string
+  createExtension(name: string, description: string): unknown
+  ownExtensions(): unknown
+  loadExtension(folder: string): Promise<unknown>
+  extensionLogs(folder: string, clear: boolean): unknown
 }
 
 /** The general settings, plus the window layout: sidebar side and where the tabs are. */
@@ -243,6 +250,58 @@ export class ZakMcpServer {
         inputSchema: { kind: z.enum(['theme', 'newtab']), id: z.string().nullable() }
       },
       ({ kind, id }) => json(c.selectMod(kind, id))
+    )
+    const folder = z.string().describe('Folder name of the extension (see create_extension, list_extensions)')
+    mcp.registerTool(
+      'get_extension_guide',
+      {
+        description:
+          'How to write a browser extension for Zak: the steps, where the files go, which Chrome extension APIs work in Zak and which do not. ' +
+          'Read it before writing or changing an extension.',
+        annotations: { readOnlyHint: true }
+      },
+      () => ({ content: [{ type: 'text' as const, text: c.extensionGuide() }] })
+    )
+    mcp.registerTool(
+      'create_extension',
+      {
+        description:
+          "Creates the folder of a new home-made extension in Zak's my-extensions folder, with a working start (Manifest V3, a toolbar button and its popup), " +
+          'and returns its path: edit the files there, then call load_extension. Nothing runs before the user allows it.',
+        inputSchema: { name: z.string().min(1).max(60).describe('Name shown to the user'), description: z.string().max(200).optional() }
+      },
+      ({ name, description }) => json(c.createExtension(name, description ?? ''))
+    )
+    mcp.registerTool(
+      'list_extensions',
+      {
+        description:
+          'Lists the home-made extensions (my-extensions folder) and their state: loaded, waiting (the user must allow it in Zak), off, error (with the message), new (never loaded).',
+        annotations: { readOnlyHint: true }
+      },
+      () => json(c.ownExtensions())
+    )
+    mcp.registerTool(
+      'load_extension',
+      {
+        description:
+          'Loads a home-made extension into Zak, or loads it again. The first time, and whenever its manifest asks for more permissions or sites, ' +
+          'the user must click Allow in Zak: the call waits for them for 45 s, then returns "waiting" (ask the user to answer in Zak, then call again). ' +
+          'Once loaded, Zak reloads the extension by itself when its files change.',
+        inputSchema: { folder }
+      },
+      async ({ folder }) => json(await c.loadExtension(folder))
+    )
+    mcp.registerTool(
+      'get_extension_logs',
+      {
+        description:
+          "Reads what a home-made extension logged (service worker, popup, options page, content scripts: console messages and uncaught errors) and why it didn't load, if so. " +
+          'Check it after each change.',
+        inputSchema: { folder, clear: z.boolean().optional().describe('Empty the log after reading') },
+        annotations: { readOnlyHint: true }
+      },
+      ({ folder, clear }) => json(c.extensionLogs(folder, clear ?? false))
     )
     return mcp
   }

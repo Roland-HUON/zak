@@ -15,6 +15,8 @@ interface Settings {
   disabledExtensions: string[]
   /** Folders of extensions loaded unpacked (« Charger une extension non empaquetée »). */
   unpackedExtensions: string[]
+  /** Home-made extensions (« Mes extensions ») the user allowed: folder name → what they may use (extensions/access.ts). */
+  approvedExtensions: Record<string, string[]>
   pip: PipSettings
   general: Partial<GeneralSettings>
   /** Extension icons shown in the sidebar, and their order. */
@@ -54,7 +56,7 @@ export class SettingsStore {
   private store = new Store<Settings>({
     // The file can be edited by hand or by an AI agent (docs/customize/): changes apply at once.
     watch: true,
-    defaults: { sidebar: DEFAULT_SIDEBAR, disabledExtensions: [], unpackedExtensions: [], pip: DEFAULT_PIP_SETTINGS, general: {}, extensionBar: DEFAULT_EXTENSION_BAR, onboarded: false, mods: { theme: null, newtab: null }, mcp: { enabled: false, port: 0, token: '' }, appearance: EMPTY_APPEARANCE, tools: DEFAULT_TOOLS }
+    defaults: { sidebar: DEFAULT_SIDEBAR, disabledExtensions: [], unpackedExtensions: [], approvedExtensions: {}, pip: DEFAULT_PIP_SETTINGS, general: {}, extensionBar: DEFAULT_EXTENSION_BAR, onboarded: false, mods: { theme: null, newtab: null }, mcp: { enabled: false, port: 0, token: '' }, appearance: EMPTY_APPEARANCE, tools: DEFAULT_TOOLS }
   })
 
   /** Where the settings live (config.json in the profile folder), for « Ouvrir le fichier de réglages ». */
@@ -112,6 +114,22 @@ export class SettingsStore {
 
   setUnpackedExtensions(paths: string[]): void {
     this.store.set('unpackedExtensions', [...new Set(paths)])
+  }
+
+  getApprovedExtensions(): Record<string, string[]> {
+    const raw = this.store.get('approvedExtensions')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    return Object.fromEntries(
+      Object.entries(raw)
+        .filter(([, access]) => Array.isArray(access))
+        .map(([folder, access]) => [folder, (access as unknown[]).filter((a): a is string => typeof a === 'string')])
+    )
+  }
+
+  /** `access` null forgets the folder: Zak asks again. */
+  setApprovedExtension(folder: string, access: string[] | null): void {
+    const { [folder]: _previous, ...rest } = this.getApprovedExtensions()
+    this.store.set('approvedExtensions', access ? { ...rest, [folder]: access } : rest)
   }
 
   getDisabledExtensions(): string[] {
