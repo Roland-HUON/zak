@@ -168,7 +168,8 @@ export function appearanceCss(appearance: Appearance): string {
   }
   const dark = colors('dark')
   if (dark.length > 0) {
-    blocks.push(`@media (prefers-color-scheme: dark) {\nhtml body:not(.private):not(.overlay) {\n${declarations(dark)}\n}\n}`)
+    // …and the panels of Zak's tools over the page, which follow the theme (.tool-surface).
+    blocks.push(`@media (prefers-color-scheme: dark) {\nhtml body:not(.private):not(.overlay),\nhtml body.overlay .tool-surface {\n${declarations(dark)}\n}\n}`)
   }
   return blocks.join('\n')
 }

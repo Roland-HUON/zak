@@ -126,7 +126,7 @@ export interface InvokeChannels {
   /** Hides the overlay if it shows `kind`, without moving the focus (omnibox suggestions). */
   'overlay:hide': { args: [kind: OverlayRequest['kind']]; result: void }
   /** A framed panel whose content changed size (the translation bubble): main fits the view to it. */
-  'overlay:resize': { args: [height: number]; result: void }
+  'overlay:resize': { args: [height: number, kind: OverlayRequest['kind']]; result: void }
   /** Translation bubble (CLAUDE.md §6.8): `text` into `target`; the choice is remembered. */
   /**
    * The bubble's translation. `chosen`: the language was picked in the bubble (remembered, kept
@@ -150,6 +150,8 @@ export interface InvokeChannels {
   'colorpicker:pick': { args: [hex: string | null]; result: void }
   /** « Afficher dans le Finder » on the last screenshot. */
   'tools:screenshotReveal': { args: []; result: void }
+  /** Copies the last screenshot again (its thumbnail's button); false when the file is gone. */
+  'tools:screenshotCopy': { args: []; result: boolean }
 
   /** Omnibox dropdown for `text`: what Enter does first, then history and favorites. */
   'omnibox:suggest': { args: [text: string]; result: OmniboxSuggestion[] }
@@ -293,6 +295,7 @@ export const INVOKE_CHANNELS = [
   'tools:screenshot',
   'tools:run',
   'tools:screenshotReveal',
+  'tools:screenshotCopy',
   'colors:copy',
   'colors:setFavorite',
   'colors:open',

@@ -85,11 +85,14 @@ export class Overlay {
    * The framed panel's content is `height` px tall: the view follows, moved up if it would go past
    * the bottom of the window.
    */
-  resize(height: number): void {
+  resize(height: number, kind: OverlayRequest['kind']): void {
     const current = this.current
-    if (!current || !('frame' in current) || this.window.isDestroyed()) return
+    // Asked by a panel replaced meanwhile (a thumbnail, then the capture mode): not this one's size.
+    if (!current || current.kind !== kind || !('frame' in current) || this.window.isDestroyed()) return
     const room = this.window.getContentBounds().height - 8
     const frame = { ...current.frame, height: Math.min(Math.ceil(height), room - 8) }
+    // A thumbnail sits in the page's bottom corner: its bottom edge stays where it is.
+    if (current.kind === 'screenshot-done' || current.kind === 'colors-toast') frame.y = Math.max(8, current.frame.y + current.frame.height - frame.height)
     if (frame.y + frame.height > room) frame.y = Math.max(8, room - frame.height)
     current.frame = frame
     this.layout()

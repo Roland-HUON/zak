@@ -62,6 +62,10 @@ test('a screenshot of a region, the visible page or the whole page is copied and
     await picker.mouse.move(140, 160, { steps: 4 })
     await picker.mouse.move(240, 170, { steps: 4 })
     await picker.mouse.up()
+    // Drawn, it waits (its size shown, its corners to adjust it): « Capturer » takes it.
+    await expect(picker.getByTestId('screenshot-size')).toHaveText('200 × 50 px')
+    expect(shots()).toHaveLength(1)
+    await picker.getByRole('button', { name: 'Capturer' }).click()
     await expect.poll(shots).toHaveLength(2)
     // The new file (taken in the same second, « … (1).png » sorts before the first one).
     const region = pngSize(join(downloads, shots().find((f) => f !== first)!))

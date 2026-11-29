@@ -1,33 +1,48 @@
 import '../lib/lang'
-import { StrictMode, useCallback, useEffect, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { ExtensionBarSettings, ExtensionInfo } from '@shared/types'
-import { toolBarId } from '@shared/extensionBar'
-import { COLORS_PAGE_URL, RECORDINGS_PAGE_URL, type InternalApiRoutes } from '@shared/ipc'
+import { barToolOf, toolBarId } from '@shared/extensionBar'
+import { COLORS_PAGE_URL, RECORDINGS_PAGE_URL, SETTINGS_PAGE_URL, type InternalApiRoutes } from '@shared/ipc'
 import { COLOR_FORMATS, type ColorFormat } from '@shared/colors'
-import { languageMenu, languageName, type ToolsSettings } from '@shared/tools'
+import { languageMenu, languageName, TOOL_EMOJIS, type ToolsSettings } from '@shared/tools'
 import { callInternal } from './api'
-import { SmallButton, Toggle } from './ui'
+import { CustomIcon } from '../components/CustomIcon'
+import { IconPicker } from './IconPicker'
 import '../styles.css'
 import { getLang, t } from '@shared/i18n'
+import { ToolIcon, type ToolIconName } from '../tools/icons'
+import { IconButton, inputClass, Kbd, Notice, PageHead, Pill, SectionHead, Segmented, selectClass, Switch, ToolButton, ToolMark, ToolPage } from '../tools/ui'
 
-/** zak://extensions (CLAUDE.md §6.5): installed extensions, on/off, options, uninstall. */
+/**
+ * zak://extensions (CLAUDE.md §6.5, §6.8): Zak's own tools first (on or off, their icon in the
+ * sidebar, their options), then the Chrome extensions (on/off, options, uninstall).
+ */
 function ExtensionsPage(): JSX.Element {
   const [extensions, setExtensions] = useState<ExtensionInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [bar, setBar] = useState<ExtensionBarSettings | null>(null)
 
+  const saveBar = (next: ExtensionBarSettings): void => {
+    setBar(next)
+    callInternal('extensions/setBar', next)
+      .then(setBar)
+      .catch((err: unknown) => setError(String(err)))
+  }
+
   /** The icon in the sidebar, apart from being on: an extension can work without one. */
   const icon = (id: string): IconChoice | null =>
     bar && {
+      id,
       shown: !bar.hidden.includes(id),
       onChange: (shown) => {
         const hidden = bar.hidden.filter((h) => h !== id)
-        const next = { ...bar, hidden: shown ? hidden : [...hidden, id] }
-        setBar(next)
-        callInternal('extensions/setBar', next)
-          .then(setBar)
-          .catch((err: unknown) => setError(String(err)))
+        saveBar({ ...bar, hidden: shown ? hidden : [...hidden, id] })
+      },
+      icon: bar.icons[id],
+      onIcon: (chosen) => {
+        const { [id]: _previous, ...icons } = bar.icons
+        saveBar({ ...bar, icons: chosen ? { ...icons, [id]: chosen } : icons })
       }
     }
 
@@ -61,144 +76,168 @@ function ExtensionsPage(): JSX.Element {
   }
 
   return (
-    <main className="mx-auto flex max-w-[760px] flex-col gap-6 px-6 py-10">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="m-0 text-[26px] font-bold text-title">{t('Extensions')}</h1>
-          <p className="m-0 mt-1 text-[13px] text-sub">
-            {t('Installées depuis le Chrome Web Store, actives dans les fenêtres normales.')}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
-          <button
-            type="button"
-            onClick={() => run(callInternal('extensions/openStore', null))}
-            className="cursor-pointer rounded-[11px] border-0 bg-violet px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-title"
-          >
-            {t('Ouvrir le Chrome Web Store')}
-          </button>
-          <SmallButton onClick={() => run(callInternal('extensions/loadUnpacked', null))}>
-            {t('Charger une extension non empaquetée…')}
-          </SmallButton>
-        </div>
-      </header>
+    <ToolPage className="max-w-[820px]">
+      <PageHead caption={t('À ta main')} title={t('Extensions')} sub={t('Active seulement ce qui te sert.')}>
+        <ToolButton icon="external-link" onClick={() => run(callInternal('extensions/openStore', null))}>
+          {t('Chrome Web Store')}
+        </ToolButton>
+      </PageHead>
 
-      {error && (
-        <p role="alert" className="m-0 rounded-[12px] bg-white/70 px-4 py-3 text-[13px] text-pink-button">
-          {error}
-        </p>
-      )}
+      <Notice notice={null} error={error} />
 
       <ZakTools icon={icon} />
 
-      <h2 className="m-0 mt-2 text-[17px] font-bold text-title">{t('Extensions Chrome')}</h2>
+      <SectionHead
+        title={
+          <>
+            {t('Extensions Chrome')}
+            {extensions && extensions.length > 0 && <Pill>{extensions.length}</Pill>}
+          </>
+        }
+      >
+        <ToolButton kind="ghost" icon="folder-open" onClick={() => run(callInternal('extensions/loadUnpacked', null))}>
+          {t('Charger une extension…')}
+        </ToolButton>
+      </SectionHead>
 
       {extensions?.length === 0 && (
-        <div className="glass-card rounded-[18px] px-6 py-10 text-center text-sub">
-          {t('Aucune extension installée. Ouvrez le Chrome Web Store et cliquez sur « Ajouter à Chrome ».')}
-        </div>
+        <p className="m-0 border-t border-cream-edge py-6 text-center text-[12px] leading-[1.6] text-cream-sub">
+          {t('Aucune extension installée. Ouvre le Chrome Web Store et clique sur « Ajouter à Chrome ».')}
+        </p>
       )}
 
-      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label={t('Extensions installées')}>
+      <ul className="m-0 flex list-none flex-col p-0" aria-label={t('Extensions installées')}>
         {extensions?.map((ext) => (
-          <ExtensionCard key={ext.id} ext={ext} run={run} icon={icon(ext.id)} />
+          <ExtensionRow key={ext.id} ext={ext} run={run} icon={icon(ext.id)} />
         ))}
       </ul>
-    </main>
+      <p className="m-0 mt-4 text-[11px] text-cream-sub">{t('Les extensions Chrome sont actives dans les fenêtres normales, pas en navigation privée.')}</p>
+    </ToolPage>
   )
 }
 
 interface IconChoice {
+  /** Its id in the bar (extension id, or `zak:<tool>`). */
+  id: string
   shown: boolean
   onChange: (shown: boolean) => void
+  /** Emoji or image chosen in place of its own icon. */
+  icon: string | undefined
+  onIcon: (icon: string | null) => void
 }
 
-/** « Icône dans la barre latérale », under an extension that is on. */
-function IconCheckbox({ choice, name, label }: { choice: IconChoice | null; name: string; label?: string }): JSX.Element | null {
-  if (!choice) return null
+/** A line of settings: what it is on one side, its control on the other. */
+function Pair(props: { label: ReactNode; htmlFor?: string; children: ReactNode }): JSX.Element {
   return (
-    <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-[13px] text-ink">
-      <input
-        type="checkbox"
-        data-testid="extension-icon-shown"
-        aria-label={t('Icône de {name} dans la barre latérale', { name })}
-        checked={choice.shown}
-        onChange={(e) => choice.onChange(e.target.checked)}
-        className="size-4 cursor-pointer accent-violet"
-      />
-      {label ?? t('Icône dans la barre latérale')}
-    </label>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      {props.htmlFor ? <label htmlFor={props.htmlFor}>{props.label}</label> : <span>{props.label}</span>}
+      {props.children}
+    </div>
   )
 }
 
-function ExtensionCard(props: { ext: ExtensionInfo; run: (action: Promise<unknown>) => void; icon: IconChoice | null }): JSX.Element {
+/**
+ * The icon in the sidebar, apart from being on (an extension works without its icon: right click,
+ * shortcuts); shown, it can be changed for an emoji or an image.
+ */
+function SidebarIcon(props: {
+  choice: IconChoice | null
+  name: string
+  label?: string
+  /** Its own icon, shown while none is chosen. */
+  fallback?: JSX.Element
+}): JSX.Element | null {
+  const { choice, name } = props
+  if (!choice) return null
+  const tool = barToolOf(choice.id)
+  return (
+    <>
+      <Pair label={props.label ?? t('Afficher dans la barre latérale')}>
+        <Switch testId="extension-icon-shown" label={t('Icône de {name} dans la barre latérale', { name })} on={choice.shown} onChange={choice.onChange} />
+      </Pair>
+      {choice.shown && (
+        <Pair label={t('Icône')}>
+          <IconPicker flat icon={choice.icon} onIcon={choice.onIcon} name={name} fallback={tool ? <CustomIcon icon={TOOL_EMOJIS[tool]} size={18} /> : props.fallback} className="items-end" />
+        </Pair>
+      )}
+    </>
+  )
+}
+
+function ExtensionRow(props: { ext: ExtensionInfo; run: (action: Promise<unknown>) => void; icon: IconChoice | null }): JSX.Element {
   const { ext, run } = props
   const [confirming, setConfirming] = useState(false)
+  const [open, setOpen] = useState(false)
+  const own = ext.icon ? <img src={ext.icon} alt="" className="size-5" /> : <span className="text-[13px] font-medium text-iris-text">{ext.name.charAt(0)}</span>
 
   return (
-    <li
-      data-extension-id={ext.id}
-      className={`glass-card flex gap-4 rounded-[18px] px-5 py-4 ${ext.enabled ? '' : 'opacity-70'}`}
-    >
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-white">
-        {ext.icon ? (
-          <img src={ext.icon} alt="" className={`size-8 ${ext.enabled ? '' : 'grayscale'}`} />
-        ) : (
-          <span className="text-[18px] font-bold text-violet">{ext.name.charAt(0)}</span>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex items-baseline gap-2">
-          <h2 className="m-0 truncate text-[15px] font-bold text-title">{ext.name}</h2>
-          <span className="shrink-0 font-mono text-[11px] text-sub">{ext.version}</span>
-          {ext.manifestVersion < 3 && (
-            <span className="shrink-0 rounded-full bg-track px-2 py-px text-[10px] font-semibold text-violet">MV2</span>
-          )}
-        </div>
-        {ext.description && <p className="m-0 line-clamp-2 text-[13px] text-sub">{ext.description}</p>}
-        <p className="m-0 font-mono text-[10.5px] text-sub/70 select-all">{ext.id}</p>
-        {ext.unpackedPath && (
-          <p className="m-0 truncate font-mono text-[10.5px] text-sub" title={ext.unpackedPath} data-testid="unpacked-path">
-            {t('Dossier : {path} — rechargée à chaque modification', { path: ext.unpackedPath })}
-          </p>
-        )}
-        {ext.enabled && <IconCheckbox choice={props.icon} name={ext.name} />}
-
-        <div className="mt-2 flex items-center gap-2">
-          {confirming ? (
-            <>
-              <span className="text-[13px] font-semibold text-ink">
-                {ext.unpackedPath
-                  ? t('Retirer « {name} » de Zak ? Son dossier reste en place.', { name: ext.name })
-                  : t('Désinstaller « {name} » ?', { name: ext.name })}
-              </span>
-              <SmallButton danger onClick={() => run(callInternal('extensions/uninstall', { id: ext.id }))}>
-                {ext.unpackedPath ? t('Retirer') : t('Désinstaller')}
-              </SmallButton>
-              <SmallButton onClick={() => setConfirming(false)}>{t('Annuler')}</SmallButton>
-            </>
+    <li data-extension-id={ext.id} className="border-b border-cream-edge first:border-t">
+      <div className="flex items-center gap-[13px] py-4">
+        <ToolMark size={36} quiet>
+          {ext.icon ? (
+            <img src={ext.icon} alt="" className={`size-6 ${ext.enabled ? '' : 'opacity-60 grayscale'}`} />
           ) : (
-            <>
-              {ext.enabled && ext.hasOptions && (
-                <SmallButton onClick={() => run(callInternal('extensions/openOptions', { id: ext.id }))}>
-                  {t('Options')}
-                </SmallButton>
-              )}
-              {ext.unpackedPath && ext.enabled && (
-                <SmallButton onClick={() => run(callInternal('extensions/reload', { id: ext.id }))}>{t('Recharger')}</SmallButton>
-              )}
-              <SmallButton onClick={() => setConfirming(true)}>{ext.unpackedPath ? t('Retirer') : t('Désinstaller')}</SmallButton>
-            </>
+            <span className="text-[15px] font-medium text-iris-text">{ext.name.charAt(0)}</span>
+          )}
+        </ToolMark>
+        <div className={`min-w-0 flex-1 ${ext.enabled ? '' : 'opacity-60'}`}>
+          <h3 className="m-0 flex items-baseline gap-2 text-[13px] font-medium">
+            <span className="truncate">{ext.name}</span>
+            <span className="shrink-0 font-mono text-[10px] font-normal text-cream-sub">{ext.version}</span>
+            {ext.manifestVersion < 3 && <span className="shrink-0 rounded-[5px] bg-raised px-[7px] py-px text-[10px] font-normal text-cream-sub">MV2</span>}
+          </h3>
+          {ext.description && <p className="m-0 mt-[3px] line-clamp-2 text-[11px] text-cream-sub">{ext.description}</p>}
+          {ext.unpackedPath && (
+            <p className="m-0 mt-[3px] truncate font-mono text-[10px] text-cream-sub" title={ext.unpackedPath} data-testid="unpacked-path">
+              {t('Dossier : {path} — rechargée à chaque modification', { path: ext.unpackedPath })}
+            </p>
           )}
         </div>
+        {ext.enabled && props.icon && (
+          <IconButton icon="settings-2" label={t('Réglages de {name}', { name: ext.name })} pressed={open} onClick={() => setOpen(!open)} />
+        )}
+        <Switch
+          role="switch"
+          label={ext.enabled ? t('Désactiver {name}', { name: ext.name }) : t('Activer {name}', { name: ext.name })}
+          on={ext.enabled}
+          onChange={(enabled) => run(callInternal('extensions/setEnabled', { id: ext.id, enabled }))}
+        />
       </div>
 
-      <Toggle
-        label={ext.enabled ? t('Désactiver {name}', { name: ext.name }) : t('Activer {name}', { name: ext.name })}
-        on={ext.enabled}
-        onChange={(enabled) => run(callInternal('extensions/setEnabled', { id: ext.id, enabled }))}
-      />
+      <div className="flex flex-wrap items-center gap-2 pb-4 pl-[49px]">
+        {confirming ? (
+          <>
+            <span className="text-[12px]">
+              {ext.unpackedPath ? t('Retirer « {name} » de Zak ? Son dossier reste en place.', { name: ext.name }) : t('Désinstaller « {name} » ?', { name: ext.name })}
+            </span>
+            <ToolButton kind="danger" onClick={() => run(callInternal('extensions/uninstall', { id: ext.id }))}>
+              {ext.unpackedPath ? t('Retirer') : t('Désinstaller')}
+            </ToolButton>
+            <ToolButton kind="ghost" onClick={() => setConfirming(false)}>
+              {t('Annuler')}
+            </ToolButton>
+          </>
+        ) : (
+          <>
+            {ext.enabled && ext.hasOptions && <ToolButton onClick={() => run(callInternal('extensions/openOptions', { id: ext.id }))}>{t('Options')}</ToolButton>}
+            {ext.unpackedPath && ext.enabled && (
+              <ToolButton icon="rotate-cw" onClick={() => run(callInternal('extensions/reload', { id: ext.id }))}>
+                {t('Recharger')}
+              </ToolButton>
+            )}
+            <ToolButton kind="ghost" onClick={() => setConfirming(true)}>
+              {ext.unpackedPath ? t('Retirer') : t('Désinstaller')}
+            </ToolButton>
+          </>
+        )}
+      </div>
+
+      {ext.enabled && open && (
+        <div className="mb-4 flex flex-col gap-3.5 rounded-[10px] border border-cream-edge bg-field p-4 text-[12px]">
+          <SidebarIcon choice={props.icon} name={ext.name} fallback={own} />
+          <p className="m-0 font-mono text-[10px] text-cream-sub select-all">{ext.id}</p>
+        </div>
+      )}
     </li>
   )
 }
@@ -215,33 +254,67 @@ function ZakTools({ icon }: { icon: (id: string) => IconChoice | null }): JSX.El
   const setTranslate = (patch: InternalApiRoutes['extensions/setTranslate']['body']): void =>
     void callInternal('extensions/setTranslate', patch).then(setTools)
   const isMac = navigator.platform.startsWith('Mac')
+  const link = 'w-fit text-[12px] text-iris-text'
 
   return (
-    <section aria-labelledby="zak-tools" className="flex flex-col gap-3">
-      <div>
-        <h2 id="zak-tools" className="m-0 text-[17px] font-bold text-title">
-          {t('Outils Zak')}
-        </h2>
-        <p className="m-0 mt-1 text-[13px] text-sub">{t('Intégrés à Zak : activez seulement ceux qui vous servent.')}</p>
-      </div>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label={t('Outils Zak')}>
-        <ToolCard
-          id="translate"
-          icon="🌐"
-          name={t('Traduction')}
-          enabled={translate.enabled}
-          sidebarIcon={icon(toolBarId('translate'))}
-          onToggle={(enabled) => setTranslate({ enabled })}
-          description={t('Sélectionnez un texte puis clic droit : « Traduire en… ». Dans un champ où vous écrivez (un e-mail, un message), le texte sélectionné est remplacé par sa traduction (⌘Z pour revenir) ; ailleurs, la traduction s’affiche dans une bulle.')}
-          note={t('Le texte n’est envoyé à Google Traduction qu’au moment où vous le demandez.')}
+    <section aria-labelledby="zak-tools">
+      <SectionHead
+        id="zak-tools"
+        title={
+          <>
+            {t('Outils Zak')} <Pill>5</Pill>
+          </>
+        }
+      >
+        <a
+          href={`${SETTINGS_PAGE_URL}#extension-bar`}
+          className="inline-flex min-h-[34px] items-center gap-[7px] rounded-lg px-3 py-2 text-[12px] leading-tight font-medium text-cream-sub no-underline hover:bg-raised"
         >
-          <label className="mt-2 flex items-center gap-2 text-[13px] text-ink">
-            {t('Traduire ce que je lis en')}
-            <select
-              value={translate.target}
-              onChange={(e) => setTranslate({ target: e.target.value })}
-              className="h-8 rounded-lg border border-track bg-white px-2 text-[13px] font-semibold text-title"
-            >
+          <ToolIcon name="sliders-horizontal" size={15} />
+          {t('Organiser la barre')}
+        </a>
+      </SectionHead>
+      <ul className="m-0 flex list-none flex-col p-0" aria-label={t('Outils Zak')}>
+        <ToolRow
+          id="screenshot"
+          icon="scan-line"
+          name={t('Capture d’écran')}
+          description={t('Une zone, la page visible ou toute la page.')}
+          enabled={screenshot.enabled}
+          onToggle={(enabled) => void callInternal('extensions/setScreenshot', { enabled }).then(setTools)}
+        >
+          <SidebarIcon choice={icon(toolBarId('screenshot'))} name={t('Capture d’écran')} />
+          <Shortcut keys={isMac ? '⌘ ⇧ 2' : t('Ctrl+Maj+2')} />
+          <p className="m-0 text-[11px] text-cream-sub">{t('Aussi au clic droit sur la page. L’image est copiée et enregistrée dans tes téléchargements : tout reste sur ton ordinateur.')}</p>
+        </ToolRow>
+
+        <ToolRow
+          id="record"
+          icon="video"
+          name={t('Enregistrement de l’écran')}
+          description={t('Ton écran, ta voix et ta caméra.')}
+          enabled={record.enabled}
+          onToggle={(enabled) => void callInternal('extensions/setRecord', { enabled }).then(setTools)}
+        >
+          <SidebarIcon choice={icon(toolBarId('record'))} name={t('Enregistrement de l’écran')} />
+          <Shortcut keys={isMac ? '⌘ ⇧ E' : t('Ctrl+Maj+E')} />
+          <p className="m-0 text-[11px] text-cream-sub">{t('La vidéo est enregistrée dans tes téléchargements. Rien ne quitte ton ordinateur tant que tu ne la partages pas.')}</p>
+          <a href={RECORDINGS_PAGE_URL} className={link}>
+            {t('Mes enregistrements et le partage Google Drive')}
+          </a>
+        </ToolRow>
+
+        <ToolRow
+          id="translate"
+          icon="languages"
+          name={t('Traduction')}
+          description={t('Lis et écris dans une autre langue.')}
+          enabled={translate.enabled}
+          onToggle={(enabled) => setTranslate({ enabled })}
+        >
+          <SidebarIcon choice={icon(toolBarId('translate'))} name={t('Traduction')} />
+          <Pair label={t('Traduire ce que tu lis en')} htmlFor="translate-target">
+            <select id="translate-target" value={translate.target} onChange={(e) => setTranslate({ target: e.target.value })} className={selectClass}>
               <option value="">{t('Langue de Zak ({language})', { language: languageName(lang, lang, false) })}</option>
               {languageMenu([], lang).others.map((code) => (
                 <option key={code} value={code}>
@@ -249,101 +322,85 @@ function ZakTools({ icon }: { icon: (id: string) => IconChoice | null }): JSX.El
                 </option>
               ))}
             </select>
-          </label>
-        </ToolCard>
-        <ToolCard
-          id="screenshot"
-          icon="📸"
-          name={t('Capture d’écran')}
-          enabled={screenshot.enabled}
-          sidebarIcon={icon(toolBarId('screenshot'))}
-          onToggle={(enabled) => void callInternal('extensions/setScreenshot', { enabled }).then(setTools)}
-          description={t('Une zone tracée, la page visible ou la page entière : menu Fichier ({shortcut}) ou clic droit sur la page. L’image est copiée dans le presse-papiers et enregistrée dans le dossier des téléchargements.', { shortcut: isMac ? '⌘⇧2' : t('Ctrl+Maj+2') })}
-          note={t('Tout reste sur votre ordinateur.')}
-        />
-        <ToolCard
-          id="record"
-          icon="🎥"
-          name={t('Enregistrement de l’écran')}
-          enabled={record.enabled}
-          sidebarIcon={icon(toolBarId('record'))}
-          onToggle={(enabled) => void callInternal('extensions/setRecord', { enabled }).then(setTools)}
-          description={t('Un écran ou une fenêtre, avec votre caméra dans une bulle, votre micro et le son de l’ordinateur, comme Loom : menu Fichier ({shortcut}), clic droit sur la page ou son icône. La vidéo est enregistrée dans le dossier des téléchargements et se partage par un lien (votre Google Drive).', { shortcut: isMac ? '⌘⇧E' : t('Ctrl+Maj+E') })}
-          note={t('Rien ne quitte votre ordinateur tant que vous ne partagez pas une vidéo.')}
-        >
-          <a href={RECORDINGS_PAGE_URL} className="mt-1 w-fit text-[13px] font-semibold text-violet">
-            {t('Mes enregistrements et le partage Google Drive')}
-          </a>
-        </ToolCard>
-        <ToolCard
+          </Pair>
+          <p className="m-0 text-[11px] text-cream-sub">
+            {t('Sélectionne un texte puis clic droit. Dans un champ où tu écris, il est remplacé par sa traduction (⌘Z pour revenir) ; ailleurs, elle s’affiche dans une bulle. Le texte est envoyé à Google Traduction uniquement à ta demande.')}
+          </p>
+        </ToolRow>
+
+        <ToolRow
           id="colors"
-          icon="🎨"
+          icon="pipette"
           name={t('Couleurs')}
+          description={t('Une couleur au pixel près, et la charte graphique d’un site.')}
           enabled={colors.enabled}
-          sidebarIcon={icon(toolBarId('colors'))}
-          sidebarIconLabel={t('Icône de la pipette dans la barre latérale')}
           onToggle={(enabled) => void callInternal('extensions/setColors', { enabled }).then(setTools)}
-          description={t('La pipette prend une couleur n’importe où sur l’écran ({shortcut}) ; l’icône palette lit la charte graphique du site ouvert : couleurs, polices, styles de texte, boutons. Historique, favoris, chartes classées en dossiers et commentées : zak://colors.', { shortcut: isMac ? '⌘⇧K' : t('Ctrl+Maj+K') })}
-          note={t('Tout reste sur votre ordinateur.')}
         >
-          <div className="flex flex-col gap-1">
-            <IconCheckbox choice={icon(toolBarId('brand'))} name={t('Charte graphique')} label={t('Icône de la charte graphique dans la barre latérale')} />
-            <label className="mt-2 flex items-center gap-2 text-[13px] text-ink">
-              {t('Copier les couleurs en')}
-              <select
-                value={colors.format}
-                onChange={(e) => void callInternal('extensions/setColors', { format: e.target.value as ColorFormat }).then(setTools)}
-                className="h-8 rounded-lg border border-track bg-white px-2 text-[13px] font-semibold text-title"
-              >
-                {COLOR_FORMATS.map((format) => (
-                  <option key={format} value={format}>
-                    {format.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <a href={COLORS_PAGE_URL} className="mt-1 w-fit text-[13px] font-semibold text-violet">
-              {t('Mes couleurs et chartes graphiques')}
-            </a>
-          </div>
-        </ToolCard>
+          <SidebarIcon choice={icon(toolBarId('colors'))} name={t('Couleurs')} label={t('Afficher la pipette dans la barre latérale')} />
+          <SidebarIcon choice={icon(toolBarId('brand'))} name={t('Charte graphique')} label={t('Afficher la charte graphique dans la barre latérale')} />
+          <Pair label={t('Copier les couleurs en')} htmlFor="colors-format">
+            <select
+              id="colors-format"
+              value={colors.format}
+              onChange={(e) => void callInternal('extensions/setColors', { format: e.target.value as ColorFormat }).then(setTools)}
+              className={selectClass}
+            >
+              {COLOR_FORMATS.map((format) => (
+                <option key={format} value={format}>
+                  {format.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </Pair>
+          <Shortcut keys={isMac ? '⌘ ⇧ K' : t('Ctrl+Maj+K')} />
+          <p className="m-0 text-[11px] text-cream-sub">{t('La pipette prend une couleur n’importe où sur l’écran ; la palette lit les couleurs, les polices et les styles du site ouvert. Tout reste sur ton ordinateur.')}</p>
+          <a href={COLORS_PAGE_URL} className={link}>
+            {t('Mes couleurs et chartes graphiques')}
+          </a>
+        </ToolRow>
       </ul>
     </section>
   )
 }
 
-function ToolCard(props: {
+function Shortcut({ keys }: { keys: string }): JSX.Element {
+  return (
+    <Pair label={t('Raccourci')}>
+      <Kbd>{keys}</Kbd>
+    </Pair>
+  )
+}
+
+function ToolRow(props: {
   id: string
-  icon: string
+  icon: ToolIconName
   name: string
+  description: string
   enabled: boolean
   onToggle: (enabled: boolean) => void
-  /** Its icon in the sidebar (shown or not). */
-  sidebarIcon: IconChoice | null
-  /** When the tool has more than one icon: what this checkbox is about. */
-  sidebarIconLabel?: string
-  description: string
-  note: string
-  /** Its options, shown while it is on. */
-  children?: JSX.Element
+  /** Its settings (the icon in the sidebar, its options), behind the gear while it is on. */
+  children: ReactNode
 }): JSX.Element {
+  const [open, setOpen] = useState(false)
   return (
-    <li data-tool-id={props.id} className={`glass-card flex gap-4 rounded-[18px] px-5 py-4 ${props.enabled ? '' : 'opacity-70'}`}>
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-white text-[24px]" aria-hidden>
-        {props.icon}
+    <li data-tool-id={props.id} className="border-b border-cream-edge first:border-t">
+      <div className="flex items-center gap-[13px] py-4">
+        <span className={props.enabled ? '' : 'opacity-60'}>
+          <ToolMark icon={props.icon} size={36} />
+        </span>
+        <div className={`min-w-0 flex-1 ${props.enabled ? '' : 'opacity-60'}`}>
+          <h3 className="m-0 text-[13px] font-medium">{props.name}</h3>
+          <p className="m-0 mt-[3px] text-[11px] text-cream-sub">{props.description}</p>
+        </div>
+        {props.enabled && <IconButton icon="settings-2" label={t('Réglages de {name}', { name: props.name })} pressed={open} onClick={() => setOpen(!open)} />}
+        <Switch
+          role="switch"
+          label={props.enabled ? t('Désactiver {name}', { name: props.name }) : t('Activer {name}', { name: props.name })}
+          on={props.enabled}
+          onChange={props.onToggle}
+        />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h3 className="m-0 text-[15px] font-bold text-title">{props.name}</h3>
-        <p className="m-0 text-[13px] text-sub">{props.description}</p>
-        <p className="m-0 text-[12px] text-sub">{props.note}</p>
-        {props.enabled && <IconCheckbox choice={props.sidebarIcon} name={props.name} label={props.sidebarIconLabel} />}
-        {props.enabled && props.children}
-      </div>
-      <Toggle
-        label={props.enabled ? t('Désactiver {name}', { name: props.name }) : t('Activer {name}', { name: props.name })}
-        on={props.enabled}
-        onChange={props.onToggle}
-      />
+      {props.enabled && open && <div className="mb-4 flex flex-col gap-3.5 rounded-[10px] border border-cream-edge bg-field p-4 text-[12px]">{props.children}</div>}
     </li>
   )
 }

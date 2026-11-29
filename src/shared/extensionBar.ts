@@ -13,7 +13,19 @@ export const barToolOf = (id: string): ToolAction | null => {
   return (BAR_ACTIONS as readonly string[]).includes(action) ? (action as ToolAction) : null
 }
 
-export const DEFAULT_EXTENSION_BAR: ExtensionBarSettings = { order: [], hidden: [] }
+export const DEFAULT_EXTENSION_BAR: ExtensionBarSettings = { order: [], hidden: [], icons: {} }
+
+/** An icon of one's own given as an image (PNG/JPEG/WebP/GIF data: URL) rather than an emoji. */
+export const isImageIcon = (icon: string): boolean => /^data:image\/(png|jpeg|webp|gif);base64,/.test(icon)
+/** Room for a 128 px image (`tileImage`), with margin. */
+const MAX_IMAGE_ICON = 400_000
+/** An emoji, ZWJ sequences included; never a URL. */
+const MAX_EMOJI_ICON = 32
+
+const validIcon = (icon: unknown): icon is string =>
+  typeof icon === 'string' &&
+  icon.trim() !== '' &&
+  (isImageIcon(icon) ? icon.length <= MAX_IMAGE_ICON : icon.length <= MAX_EMOJI_ICON && !/[:/<>]/.test(icon))
 
 /** Items in the chosen order: the ones listed in `order` first, then the others as given. */
 export function orderExtensions<T extends { id: string }>(items: T[], bar: ExtensionBarSettings): T[] {
@@ -32,9 +44,13 @@ export function shownExtensions<T extends { id: string }>(items: T[], bar: Exten
   return orderExtensions(items, bar).filter((item) => !bar.hidden.includes(item.id))
 }
 
-/** Drops duplicates and anything that is not a string. */
+/** Drops duplicates, anything that is not a string, and icons that are neither an emoji nor an image. */
 export function normalizeExtensionBar(raw: Partial<ExtensionBarSettings> | undefined): ExtensionBarSettings {
   const ids = (value: unknown): string[] =>
     Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string' && v !== ''))] : []
-  return { order: ids(raw?.order), hidden: ids(raw?.hidden) }
+  const icons: Record<string, string> = {}
+  if (raw?.icons && typeof raw.icons === 'object' && !Array.isArray(raw.icons)) {
+    for (const [id, icon] of Object.entries(raw.icons)) if (id !== '' && validIcon(icon)) icons[id] = icon
+  }
+  return { order: ids(raw?.order), hidden: ids(raw?.hidden), icons }
 }

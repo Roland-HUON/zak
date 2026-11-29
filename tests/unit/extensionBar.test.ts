@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barToolOf, normalizeExtensionBar, orderExtensions, shownExtensions, toolBarId } from '../../src/shared/extensionBar'
+import { barToolOf, isImageIcon, normalizeExtensionBar, orderExtensions, shownExtensions, toolBarId } from '../../src/shared/extensionBar'
 import { DEFAULT_TOOLS, enabledTools, toolActions } from '../../src/shared/tools'
 
 const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
@@ -7,23 +7,37 @@ const ids = (list: { id: string }[]): string[] => list.map((i) => i.id)
 
 describe('extension bar', () => {
   it('keeps the install order without settings', () => {
-    expect(ids(shownExtensions(items, { order: [], hidden: [] }))).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(shownExtensions(items, { order: [], hidden: [], icons: {} }))).toEqual(['a', 'b', 'c', 'd'])
   })
 
   it('puts the ordered ones first, then the new ones in install order', () => {
-    expect(ids(orderExtensions(items, { order: ['c', 'a'], hidden: [] }))).toEqual(['c', 'a', 'b', 'd'])
+    expect(ids(orderExtensions(items, { order: ['c', 'a'], hidden: [], icons: {} }))).toEqual(['c', 'a', 'b', 'd'])
   })
 
   it('ignores uninstalled ids and drops the hidden ones', () => {
-    expect(ids(shownExtensions(items, { order: ['z', 'd', 'b'], hidden: ['b', 'y'] }))).toEqual(['d', 'a', 'c'])
+    expect(ids(shownExtensions(items, { order: ['z', 'd', 'b'], hidden: ['b', 'y'], icons: {} }))).toEqual(['d', 'a', 'c'])
   })
 
   it('cleans what was stored', () => {
-    expect(normalizeExtensionBar(undefined)).toEqual({ order: [], hidden: [] })
+    expect(normalizeExtensionBar(undefined)).toEqual({ order: [], hidden: [], icons: {} })
     expect(normalizeExtensionBar({ order: ['a', 'a', 3 as unknown as string, ''], hidden: 'x' as unknown as string[] })).toEqual({
       order: ['a'],
-      hidden: []
+      hidden: [],
+      icons: {}
     })
+  })
+
+  it('keeps chosen icons only when they are an emoji or an image', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    expect(
+      normalizeExtensionBar({
+        order: [],
+        hidden: [],
+        icons: { a: '🦊', b: png, c: 'https://example.com/x.png', d: 'data:text/html;base64,PGI+', e: '', f: 3 as unknown as string, g: 'x'.repeat(40) }
+      }).icons
+    ).toEqual({ a: '🦊', b: png })
+    expect(isImageIcon(png)).toBe(true)
+    expect(isImageIcon('🦊')).toBe(false)
   })
 
   it("gives Zak's tools an id of their own, among the extensions", () => {

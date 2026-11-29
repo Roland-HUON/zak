@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { RecordAccess, RecordSource } from '@shared/tools'
 import { t } from '@shared/i18n'
+import { ToolIcon, type ToolIconName } from '../tools/icons'
+import { Note, PanelHead, panelClass, Segmented, Success, Switch, ToolButton } from '../tools/ui'
 
 const api = window.zak
 
@@ -33,6 +35,8 @@ export function RecordSetup(): JSX.Element {
   const [access, setAccess] = useState<RecordAccess | null>(null)
   const [devices, setDevices] = useState<Devices | null>(null)
   const [sourceId, setSourceId] = useState<string | null>(null)
+  /** Screens or windows: the list shown. */
+  const [kind, setKind] = useState<RecordSource['kind']>('screen')
   const [camera, setCamera] = useState(true)
   const [cameraLabel, setCameraLabel] = useState('')
   const [mic, setMic] = useState(true)
@@ -53,6 +57,7 @@ export function RecordSetup(): JSX.Element {
       const list = await api.invoke('record:sources')
       setSources(list)
       setSourceId((current) => current ?? list[0]?.id ?? null)
+      if (list[0]) setKind(list[0].kind)
     })
   }, [])
 
@@ -82,71 +87,78 @@ export function RecordSetup(): JSX.Element {
   })
 
   const isMac = navigator.platform.startsWith('Mac')
-  const screens = sources?.filter((s) => s.kind === 'screen') ?? []
-  const windows = sources?.filter((s) => s.kind === 'window') ?? []
+  const shown = sources?.filter((s) => s.kind === kind) ?? []
+  const kinds = new Set(sources?.map((s) => s.kind))
+  const showKind = (next: RecordSource['kind']): void => {
+    setKind(next)
+    // The one recorded is always in the list shown.
+    const first = sources?.find((s) => s.kind === next)
+    if (first && sources?.find((s) => s.id === sourceId)?.kind !== next) setSourceId(first.id)
+  }
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black/35 p-4" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-      <div
-        role="dialog"
-        aria-label={t('Enregistrer l’écran')}
-        data-testid="record-setup"
-        className="flex max-h-full w-[560px] max-w-full flex-col gap-4 overflow-hidden rounded-[20px] border border-title/12 bg-cream p-5 text-ink shadow-[0_8px_30px_rgb(0_0_0/0.25)]"
-      >
-        <div>
-          <h2 className="m-0 text-[18px] font-bold text-title">{t('Enregistrer l’écran')}</h2>
-          <p className="m-0 mt-0.5 text-[12.5px] text-sub">{t('La vidéo est enregistrée dans Téléchargements. Rien ne quitte votre ordinateur.')}</p>
-        </div>
+    <div className="fixed inset-0 flex items-center justify-center bg-[rgb(25_15_27/0.55)] p-4" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+      <section role="dialog" aria-label={t('Enregistrer l’écran')} data-testid="record-setup" className={`${panelClass} max-h-full w-[410px] max-w-full`}>
+        <div className="flex min-h-0 flex-col p-5">
+          <PanelHead icon="video" title={t('Enregistrer ton écran')} onClose={cancel} />
 
-        {access && access.screen !== 'granted' && isMac && (
-          <div role="alert" className="flex items-center gap-3 rounded-[12px] bg-white/80 px-3.5 py-2.5 text-[12.5px] text-ink">
-            <span className="flex-1">
-              {t('Autorisez Zak dans Réglages Système → Confidentialité et sécurité → Enregistrement de l’écran, puis relancez Zak.')}
-            </span>
-            <button
-              type="button"
-              onClick={() => void api.invoke('record:openPrivacy', 'screen')}
-              className="h-8 shrink-0 rounded-xl border border-track bg-white px-3 text-[12.5px] font-semibold text-violet hover:bg-violet/8"
-            >
-              {t('Ouvrir les Réglages')}
-            </button>
-          </div>
-        )}
+          {access && access.screen !== 'granted' && isMac && (
+            <div role="alert" className="mb-3.5 flex flex-col items-start gap-2.5 rounded-[10px] border border-cream-edge bg-raised p-3 text-[12px] leading-[1.6]">
+              {t('Autorise Zak dans Réglages Système → Confidentialité et sécurité → Enregistrement de l’écran, puis relance Zak.')}
+              <ToolButton onClick={() => void api.invoke('record:openPrivacy', 'screen')}>{t('Ouvrir les Réglages')}</ToolButton>
+            </div>
+          )}
 
-        <div className="min-h-0 overflow-y-auto" role="radiogroup" aria-label={t('Que voulez-vous enregistrer ?')}>
-          {!sources && <p className="m-0 py-6 text-center text-[13px] text-sub">{t('Recherche des écrans et des fenêtres…')}</p>}
-          {sources && (
-            <div className="grid grid-cols-3 gap-2.5">
-              {[...screens, ...windows].map((source) => (
+          {kinds.size > 1 && (
+            <Segmented
+              label={t('Source de l’enregistrement')}
+              value={kind}
+              onChange={showKind}
+              options={[
+                { value: 'screen', label: t('Écran'), icon: 'monitor' },
+                { value: 'window', label: t('Fenêtre'), icon: 'app-window' }
+              ]}
+            />
+          )}
+
+          <div className="mt-[13px] mb-4 flex max-h-[236px] min-h-0 flex-col gap-2 overflow-y-auto" role="radiogroup" aria-label={t('Que veux-tu enregistrer ?')}>
+            {!sources && <p className="m-0 py-6 text-center text-[12px] text-cream-sub">{t('Recherche des écrans et des fenêtres…')}</p>}
+            {sources && shown.length === 0 && <p className="m-0 py-6 text-center text-[12px] text-cream-sub">{t('Rien à enregistrer ici.')}</p>}
+            {shown.map((source) => {
+              const selected = source.id === sourceId
+              return (
                 <button
                   key={source.id}
                   type="button"
                   role="radio"
-                  aria-checked={source.id === sourceId}
+                  aria-checked={selected}
                   data-testid="record-source"
                   onClick={() => setSourceId(source.id)}
-                  className={`flex min-w-0 flex-col gap-1.5 rounded-[12px] border-2 bg-white p-1.5 text-left ${
-                    source.id === sourceId ? 'border-violet' : 'border-transparent hover:border-violet/30'
+                  className={`flex shrink-0 cursor-pointer items-center gap-[15px] rounded-[10px] border bg-field p-3 text-left text-cream-ink ${
+                    selected ? 'border-iris' : 'border-cream-edge hover:bg-raised'
                   }`}
                 >
                   {source.thumbnail ? (
-                    <img src={source.thumbnail} alt="" className="aspect-[16/10] w-full rounded-[8px] bg-[#EBE2E2] object-contain" />
+                    <img src={source.thumbnail} alt="" className="h-[68px] w-[110px] shrink-0 rounded-md border border-cream-edge bg-raised object-contain" />
                   ) : (
-                    <span className="aspect-[16/10] w-full rounded-[8px] bg-[#EBE2E2]" />
+                    <span className="h-[68px] w-[110px] shrink-0 rounded-md border border-cream-edge bg-raised" />
                   )}
-                  <span className="flex min-w-0 items-center gap-1.5 px-0.5 text-[12px] font-semibold text-title">
-                    {source.appIcon && <img src={source.appIcon} alt="" className="size-4 shrink-0" />}
-                    <span className="truncate">{source.name}</span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium">
+                      {source.appIcon && <img src={source.appIcon} alt="" className="size-4 shrink-0" />}
+                      <span className="truncate">{source.name}</span>
+                    </span>
+                    {selected && <Success className="text-[10px]">{t('Sélectionné')}</Success>}
                   </span>
                 </button>
-              ))}
-            </div>
-          )}
-        </div>
+              )
+            })}
+          </div>
 
-        <div className="flex flex-col gap-2">
           <DeviceRow
+            icon="camera"
             label={t('Caméra')}
+            system={t('Caméra du système')}
             on={camera}
             onToggle={setCamera}
             names={devices?.cameras ?? null}
@@ -156,7 +168,9 @@ export function RecordSetup(): JSX.Element {
             onOpenPrivacy={() => void api.invoke('record:openPrivacy', 'camera')}
           />
           <DeviceRow
+            icon="mic"
             label={t('Micro')}
+            system={t('Micro du système')}
             on={mic}
             onToggle={setMic}
             names={devices?.mics ?? null}
@@ -166,39 +180,33 @@ export function RecordSetup(): JSX.Element {
             onOpenPrivacy={() => void api.invoke('record:openPrivacy', 'mic')}
           />
           {!isLinux && (
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-[12px] bg-white/70 px-3 py-1.5 text-[13px] font-semibold text-title">
-              <input type="checkbox" checked={systemAudio} onChange={(e) => setSystemAudio(e.target.checked)} className="size-4 cursor-pointer accent-violet" />
-              {t('Son de l’ordinateur')}
-              <span className="font-normal text-sub">{t('(vidéos, appels…)')}</span>
-            </label>
+            <div className="grid grid-cols-[20px_1fr_auto] items-center gap-2.5 border-t border-cream-edge py-[11px]">
+              <ToolIcon name="volume-2" className="text-cream-sub" />
+              <div className="min-w-0">
+                <strong className="block text-[12px] font-medium">{t('Son de l’ordinateur')}</strong>
+                <span className="text-[11px] text-cream-sub">{t('Vidéos et appels')}</span>
+              </div>
+              <Switch label={t('Son de l’ordinateur')} on={systemAudio} onChange={setSystemAudio} />
+            </div>
           )}
-        </div>
 
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={cancel}
-            className="h-9 rounded-xl border border-track bg-white px-4 text-[13px] font-semibold text-sub hover:bg-violet/8"
-          >
-            {t('Annuler')}
-          </button>
-          <button
-            type="button"
-            disabled={!canRecord}
-            onClick={record}
-            className="flex h-9 items-center gap-2 rounded-xl border-0 bg-violet px-4 text-[13px] font-semibold text-white hover:bg-title disabled:opacity-40"
-          >
-            <span aria-hidden className="size-2.5 rounded-full bg-[#FF5A5F]" />
-            {t('Enregistrer')}
-          </button>
+          <div className="mt-[15px] flex flex-wrap items-center justify-between gap-2.5">
+            <Note icon="hard-drive">{t('Enregistré en local')}</Note>
+            <ToolButton kind="primary" icon="circle" disabled={!canRecord} onClick={record}>
+              {t('Enregistrer@@record')}
+            </ToolButton>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   )
 }
 
 function DeviceRow(props: {
+  icon: ToolIconName
   label: string
+  /** The choice that leaves it to the system. */
+  system: string
   on: boolean
   onToggle: (on: boolean) => void
   names: string[] | null
@@ -209,39 +217,34 @@ function DeviceRow(props: {
 }): JSX.Element {
   const none = props.names !== null && props.names.length === 0
   return (
-    <div className="flex min-h-9 items-center gap-3 rounded-[12px] bg-white/70 px-3 py-1.5">
-      <label className="flex w-[92px] shrink-0 cursor-pointer items-center gap-2 text-[13px] font-semibold text-title">
-        <input
-          type="checkbox"
-          checked={props.on && !none}
-          disabled={none}
-          onChange={(e) => props.onToggle(e.target.checked)}
-          className="size-4 cursor-pointer accent-violet"
-        />
-        {props.label}
-      </label>
-      {props.denied ? (
-        <button type="button" onClick={props.onOpenPrivacy} className="min-w-0 truncate text-left text-[12.5px] font-semibold text-violet">
-          {t('Autoriser Zak dans les Réglages')}
-        </button>
-      ) : none ? (
-        <span className="text-[12.5px] text-sub">{t('Aucun appareil trouvé')}</span>
-      ) : (
-        <select
-          aria-label={props.label}
-          value={props.names?.includes(props.value) ? props.value : ''}
-          disabled={!props.on || props.names === null}
-          onChange={(e) => props.onChange(e.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-lg border border-track bg-white px-2 text-[12.5px] text-title disabled:opacity-50"
-        >
-          <option value="">{t('Celui du système')}</option>
-          {props.names?.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      )}
+    <div className="grid grid-cols-[20px_1fr_auto] items-center gap-2.5 border-t border-cream-edge py-[11px]">
+      <ToolIcon name={props.icon} className="text-cream-sub" />
+      <div className="min-w-0">
+        <strong className="block text-[12px] font-medium">{props.label}</strong>
+        {props.denied ? (
+          <button type="button" onClick={props.onOpenPrivacy} className="max-w-full cursor-pointer truncate border-0 bg-transparent p-0 py-[3px] text-left text-[11px] text-iris-text">
+            {t('Autoriser Zak dans les Réglages')}
+          </button>
+        ) : none ? (
+          <span className="block py-[3px] text-[11px] text-cream-sub">{t('Aucun appareil trouvé')}</span>
+        ) : (
+          <select
+            aria-label={props.label}
+            value={props.names?.includes(props.value) ? props.value : ''}
+            disabled={!props.on || props.names === null}
+            onChange={(e) => props.onChange(e.target.value)}
+            className="max-w-full cursor-pointer appearance-none border-0 bg-transparent px-0 py-[3px] text-[11px] text-cream-sub disabled:cursor-default disabled:opacity-50"
+          >
+            <option value="">{props.system}</option>
+            {props.names?.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <Switch label={props.label} on={props.on && !none} disabled={none} onChange={props.onToggle} />
     </div>
   )
 }

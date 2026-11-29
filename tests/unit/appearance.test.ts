@@ -26,7 +26,7 @@ describe('appearance', () => {
     )
     expect(css).toContain("--font-serif: 'Georgia', Georgia, serif !important;")
     expect(css).toMatch(/@media not \(prefers-color-scheme: dark\) \{\nhtml body:not\(\.private\) \{\n {2}--color-frame: #000000 !important;/)
-    expect(css).toMatch(/html body:not\(\.private\):not\(\.overlay\) \{\n {2}--color-frame: #111111 !important;/)
+    expect(css).toMatch(/html body:not\(\.private\):not\(\.overlay\),\nhtml body\.overlay \.tool-surface \{\n {2}--color-frame: #111111 !important;/)
     expect(appearanceCss(EMPTY_APPEARANCE)).toBe('')
   })
 

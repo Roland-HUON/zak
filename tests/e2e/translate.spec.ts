@@ -93,7 +93,7 @@ test('a selection is translated in place where one writes, in a bubble elsewhere
     await clickMenuItem(app, 'Traduire en français')
     const bubbleHost = app.windows().find((p) => p.url().includes('#overlay'))!
     await expect(bubbleHost.getByTestId('translation-text')).toHaveText('THANKS FOR YOUR MESSAGE, PIERRE.')
-    await expect(bubbleHost.getByTestId('translation-bubble')).toContainText('Anglais →')
+    await expect(bubbleHost.getByTestId('translation-bubble')).toContainText('Anglais détecté')
     expect(requests.at(-1)).toContain('tl=fr')
 
     // Text already in Zak's language: English is offered.

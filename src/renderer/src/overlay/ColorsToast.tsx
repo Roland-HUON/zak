@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { OverlayRequest } from '@shared/types'
 import { formatColor, inkOn, type ColorFormat } from '@shared/colors'
 import { t } from '@shared/i18n'
+import { IconButton, PanelHead, panelClass, Segmented, Success, ToolButton } from '../tools/ui'
+import { useFitHeight } from '../tools/useFitHeight'
 
 const api = window.zak
 
 /** How long the thumbnail stays (the pointer over it holds it). */
 const SHOWN_MS = 7000
+
+/** The format of a value as it was copied (« #1F3A8A », « rgb(…) », « hsl(…) »). */
+const formatOf = (value: string): ColorFormat => (value.startsWith('rgb') ? 'rgb' : value.startsWith('hsl') ? 'hsl' : 'hex')
 
 /**
  * « Couleurs » (CLAUDE.md §6.8), in the page's bottom corner without taking the focus: the color
@@ -29,13 +34,15 @@ export function ColorsToast({ request }: { request: Extract<OverlayRequest, { ki
     }
   }, [hovered, toast.mode])
 
-  const card = 'fixed inset-1 flex flex-col gap-2.5 rounded-[16px] border border-title/12 bg-white p-3 text-ink shadow-[0_2px_8px_rgb(0_0_0/0.16)]'
+  const card = useFitHeight<HTMLDivElement>('colors-toast')
+  const [format, setFormat] = useState<ColorFormat>(toast.mode === 'picked' ? formatOf(toast.copied) : 'hex')
+  const frame = `${panelClass} fixed inset-x-0 top-0`
 
   if (toast.mode === 'scanning') {
     return (
-      <div role="status" data-testid="colors-toast" data-mode="scanning" className={`${card} flex-row items-center`}>
-        <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-track border-t-pink motion-reduce:animate-none" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-title">{t('Analyse de la charte de {host}…', { host: toast.host })}</span>
+      <div ref={card} role="status" data-testid="colors-toast" data-mode="scanning" className={`${frame} flex-row items-center gap-2.5 p-4`}>
+        <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-cream-edge border-t-iris motion-reduce:animate-none" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{t('Analyse de la charte de {host}…', { host: toast.host })}</span>
       </div>
     )
   }
@@ -43,135 +50,101 @@ export function ColorsToast({ request }: { request: Extract<OverlayRequest, { ki
   if (toast.mode === 'error') {
     return (
       <div
+        ref={card}
         role="alert"
         data-testid="colors-toast"
         data-mode="error"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className={card}
+        className={`${frame} gap-3.5 p-4`}
       >
-        <div className="flex items-start gap-2">
-          <p className="m-0 min-w-0 flex-1 text-[13px] text-ink">{toast.message}</p>
-          <CloseButton onClick={hide} />
+        <div className="flex items-start gap-2.5">
+          <p className="m-0 min-w-0 flex-1 text-[12px] leading-[1.6]">{toast.message}</p>
+          <IconButton icon="x" label={t('Fermer')} onClick={hide} small />
         </div>
         {toast.privacy && (
-          <button
-            type="button"
-            onClick={() => void api.invoke('colors:privacy').then(hide)}
-            className="h-8 rounded-xl border border-track px-3 text-[12.5px] font-semibold text-sub hover:bg-violet/8"
-          >
+          <ToolButton className="self-start" onClick={() => void api.invoke('colors:privacy').then(hide)}>
             {t('Ouvrir les Réglages')}
-          </button>
+          </ToolButton>
         )}
       </div>
     )
   }
 
   const { color } = toast
-  const copy = (format: ColorFormat): void => {
-    void api.invoke('colors:copy', color.hex, format)
-    setCopied(formatColor(color.hex, format))
+  const value = formatColor(color.hex, format)
+  const copy = (): void => {
+    void api.invoke('colors:copy', color.hex, format).then(() => setCopied(value))
   }
   return (
     <div
+      ref={card}
       role="status"
       data-testid="colors-toast"
       data-mode="picked"
       data-hex={color.hex}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={card}
+      className={`${frame} p-5`}
     >
-      <div className="flex items-stretch gap-3">
-        <div
-          className="grid h-[64px] w-[84px] shrink-0 place-items-center rounded-[12px] border border-black/8 font-mono text-[11px]"
-          style={{ background: color.hex, color: inkOn(color.hex) }}
-          aria-hidden
+      <PanelHead icon="pipette" title={t('Couleur prélevée')} onClose={hide} className="mb-3.5" />
+      <div className="flex items-center justify-between gap-2.5">
+        {/* Said for the value in the clipboard only: another format shown is not copied yet. */}
+        {copied === value ? <Success>{t('Copiée dans le presse-papiers')}</Success> : <span className="text-[12px] text-cream-sub">{t('Pas encore copiée dans ce format')}</span>}
+        <IconButton
+          icon="star"
+          filled={favorite}
+          pressed={favorite}
+          label={favorite ? t('Retirer des favoris') : t('Ajouter aux favoris')}
+          onClick={() => {
+            void api.invoke('colors:setFavorite', color.id, !favorite)
+            setFavorite(!favorite)
+          }}
         />
-        <div className="flex min-w-0 flex-1 flex-col justify-center">
-          <p className="m-0 font-mono text-[15px] font-semibold text-title" data-testid="colors-toast-hex">
-            {color.hex}
-          </p>
-          <p className="m-0 truncate text-[11.5px] text-sub" title={copied}>
-            {t('Copiée : {value}', { value: copied })}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-col items-center gap-1">
-          <CloseButton onClick={hide} />
-          <button
-            type="button"
-            aria-pressed={favorite}
-            aria-label={favorite ? t('Retirer des favoris') : t('Ajouter aux favoris')}
-            title={favorite ? t('Retirer des favoris') : t('Ajouter aux favoris')}
-            onClick={() => {
-              void api.invoke('colors:setFavorite', color.id, !favorite)
-              setFavorite(!favorite)
-            }}
-            className={`flex size-7 items-center justify-center rounded-lg text-[16px] hover:bg-violet/8 ${favorite ? 'text-pink' : 'text-sub'}`}
-          >
-            {favorite ? '★' : '☆'}
-          </button>
-        </div>
       </div>
-      <div className="flex gap-1.5" role="group" aria-label={t('Copier en')}>
-        {(['hex', 'rgb', 'hsl'] as const).map((format) => (
-          <button
-            key={format}
-            type="button"
-            onClick={() => copy(format)}
-            title={formatColor(color.hex, format)}
-            className={`h-7 flex-1 rounded-lg border text-[11.5px] font-semibold uppercase ${
-              copied === formatColor(color.hex, format) ? 'border-violet/50 bg-violet/8 text-violet' : 'border-track text-sub hover:bg-violet/8'
-            }`}
-          >
-            {format}
-          </button>
-        ))}
+      <div className="mt-[13px] mb-[15px] flex h-[84px] items-end rounded-[9px] border border-cream-edge p-[13px] text-[10px]" style={{ background: color.hex, color: inkOn(color.hex) }}>
+        <span className="truncate">{color.sourceTitle ?? ''}</span>
       </div>
-      <div className="flex gap-1.5">
+      <Segmented
+        label={t('Format de couleur')}
+        value={format}
+        onChange={setFormat}
+        options={(['hex', 'rgb', 'hsl'] as const).map((f) => ({ value: f, label: f.toUpperCase() }))}
+      />
+      <div className="flex items-center justify-between gap-2.5 py-2.5 font-mono text-[14px]">
+        <span className="min-w-0 break-all select-text" data-testid="colors-toast-hex">
+          {value}
+        </span>
+        <IconButton icon="copy" label={t('Copier la valeur')} onClick={copy} />
+      </div>
+      <ToolButton
+        kind="primary"
+        icon="pipette"
+        full
+        onClick={() => {
+          hide()
+          void api.invoke('tools:run', 'colors')
+        }}
+      >
+        {t('Prélever une autre couleur')}
+      </ToolButton>
+      <div className="mt-2.5 flex flex-wrap gap-[5px]">
+        <ToolButton icon="swatch-book" className="flex-1 !px-2 !text-[11px]" onClick={() => void api.invoke('colors:open').then(hide)}>
+          {t('Mes couleurs')}
+        </ToolButton>
         {toast.canScan && (
-          <button
-            type="button"
+          <ToolButton
+            icon="palette"
+            className="flex-1 !px-2 !text-[11px]"
             onClick={() => {
               hide()
               void api.invoke('tools:run', 'brand')
             }}
-            className="h-8 flex-1 rounded-xl border border-track px-2 text-[12px] font-semibold text-sub hover:bg-violet/8"
           >
             {t('Charte du site')}
-          </button>
+          </ToolButton>
         )}
-        <button
-          type="button"
-          onClick={() => void api.invoke('colors:open').then(hide)}
-          className="h-8 flex-1 rounded-xl border border-track px-2 text-[12px] font-semibold text-sub hover:bg-violet/8"
-        >
-          {t('Mes couleurs')}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            hide()
-            void api.invoke('tools:run', 'colors')
-          }}
-          className="h-8 flex-1 rounded-xl border border-track px-2 text-[12px] font-semibold text-sub hover:bg-violet/8"
-        >
-          {t('Une autre')}
-        </button>
       </div>
     </div>
-  )
-}
-
-function CloseButton({ onClick }: { onClick: () => void }): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={t('Fermer')}
-      className="flex size-7 shrink-0 items-center justify-center rounded-lg text-[15px] text-sub hover:bg-violet/8"
-    >
-      ✕
-    </button>
   )
 }

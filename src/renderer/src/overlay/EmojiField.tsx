@@ -1,12 +1,10 @@
-import { lazy, Suspense, useRef, useState } from 'react'
-import { getLang, t } from '@shared/i18n'
+import { useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import { TileIcon } from '../components/Sidebar'
+import { EmojiPicker } from '../components/EmojiPicker'
+import { TILE_IMAGE_TYPES, tileImage } from '../lib/tileImage'
 
 const api = window.zak
-
-// The picker and its French dataset load only when it's opened.
-const Picker = lazy(() => import('emoji-picker-react'))
-const frenchEmojis = (): Promise<unknown> => import('emoji-picker-react/data/emojis-fr')
 
 /**
  * A favorite's other icons: the site's own (fetched now, kept sharp) or an image of one's own.
@@ -17,28 +15,6 @@ export interface IconSources {
   image: string | null
   onSiteIcon: (favicon: string) => void
   onImage: (image: string) => void
-}
-
-/** Side of the own images kept: sharp on a tile, even on a Retina screen. */
-const IMAGE_SIZE = 128
-
-/** A picked file as a PNG data: URL of at most IMAGE_SIZE px (null: not an image). */
-async function tileImage(file: File): Promise<string | null> {
-  if (!file.type.startsWith('image/')) return null
-  try {
-    const bitmap = await createImageBitmap(file)
-    const scale = Math.min(1, IMAGE_SIZE / Math.max(bitmap.width, bitmap.height))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/png')
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -107,7 +83,7 @@ export function EmojiField(props: {
             <input
               ref={file}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept={TILE_IMAGE_TYPES}
               aria-label={t('Mon image…')}
               data-testid="favorite-image-input"
               hidden
@@ -134,29 +110,12 @@ export function EmojiField(props: {
         )}
       </div>
       {open && (
-        <Suspense fallback={<div className="h-[340px] rounded-xl bg-lavender/60" />}>
-          <Picker
-            width="100%"
-            height={340}
-            // French keywords for the search; the picker's own data is English.
-            {...(getLang() === 'fr' ? { emojiData: frenchEmojis as never } : {})}
-            labels={{
-              searchPlaceholder: t('Rechercher'),
-              searchLabel: t('Rechercher un emoji'),
-              searchClear: t('Effacer'),
-              searchResultsNone: t('Aucun résultat'),
-              loading: t('Chargement…')
-            }}
-            previewConfig={{ showPreview: false }}
-            skinTonesDisabled
-            lazyLoadEmojis
-            className="epr-zak"
-            onEmojiClick={(data) => {
-              props.onChange(data.emoji)
-              setOpen(false)
-            }}
-          />
-        </Suspense>
+        <EmojiPicker
+          onPick={(emoji) => {
+            props.onChange(emoji)
+            setOpen(false)
+          }}
+        />
       )}
     </div>
   )

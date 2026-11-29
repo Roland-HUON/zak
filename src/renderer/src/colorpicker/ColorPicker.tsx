@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { inkOn, toHex } from '@shared/colors'
+import { toHex } from '@shared/colors'
 import { t } from '@shared/i18n'
+import { ToolIcon } from '../tools/icons'
+import { Kbd } from '../tools/ui'
 
 const api = window.zak
 
@@ -127,7 +129,7 @@ export function ColorPicker(): JSX.Element {
     <div
       data-testid="color-picker"
       data-hex={hex ?? ''}
-      className="fixed inset-0 cursor-none select-none overflow-hidden bg-black"
+      className="tool-surface fixed inset-0 cursor-none select-none overflow-hidden bg-black"
       onMouseMove={(e) => setPos({ x: e.clientX, y: e.clientY })}
       onMouseLeave={() => setPos(null)}
       onMouseDown={(e) => {
@@ -143,24 +145,22 @@ export function ColorPicker(): JSX.Element {
     >
       {src && <img src={src} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'pixelated' }} />}
       {hint && (
-        <div className="pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 rounded-full bg-[#2E1F2D]/90 px-4 py-2 text-[13px] font-semibold text-[#F3EBF1] shadow-lg">
-          {t('Cliquez pour prendre une couleur · Échap pour annuler')}
+        <div className="pointer-events-none absolute top-[22px] left-1/2 flex w-max max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-3 rounded-[10px] border border-cream-edge bg-cream px-[13px] py-[9px] text-[11px] text-cream-ink">
+          <ToolIcon name="pipette" size={15} />
+          {t('Clique pour prendre cette couleur')}
+          <Kbd>{t('Échap')}</Kbd>
         </div>
       )}
       {pos && src && (
         <div className="pointer-events-none absolute" style={{ left: pos.x - LOUPE / 2, top: pos.y - LOUPE / 2 }}>
-          <canvas
-            ref={loupe}
-            width={LOUPE}
-            height={LOUPE}
-            className="block rounded-full shadow-[0_0_0_3px_#fff,0_0_0_4px_rgb(0_0_0/0.35),0_10px_30px_rgb(0_0_0/0.45)]"
-            style={{ width: LOUPE, height: LOUPE }}
-          />
+          {/* A ring in the panel's color, a violet line around it: read on any picture, without a shadow. */}
+          <canvas ref={loupe} width={LOUPE} height={LOUPE} className="block rounded-full outline outline-1 outline-offset-4 outline-iris ring-4 ring-cream" style={{ width: LOUPE, height: LOUPE }} />
           {hex && (
             <div
-              className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 font-mono text-[12.5px] font-semibold shadow-[0_0_0_1px_rgb(0_0_0/0.2),0_6px_18px_rgb(0_0_0/0.35)]"
-              style={{ background: hex, color: inkOn(hex), [labelBelow ? 'top' : 'bottom']: LOUPE + 10 }}
+              className="absolute left-1/2 flex -translate-x-1/2 items-center gap-2.5 rounded-lg border border-cream-edge bg-cream p-2 font-mono text-[12px] whitespace-nowrap text-cream-ink"
+              style={{ [labelBelow ? 'top' : 'bottom']: LOUPE + 16 }}
             >
+              <span className="size-3 rounded-[3px] border border-cream-edge" style={{ background: hex }} />
               {hex}
             </div>
           )}

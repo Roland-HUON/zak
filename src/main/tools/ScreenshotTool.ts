@@ -1,5 +1,5 @@
 import { t } from '@shared/i18n'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { clipboard, ClipboardItem, nativeImage, shell, type MenuItemConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import type { Rect } from '@shared/types'
 import type { ScreenshotMode } from '@shared/tools'
@@ -9,11 +9,9 @@ import type { BrowserWindowHandle } from '../windows/WindowManager'
 import { uniquePath } from '../downloads/DownloadsManager'
 import { clampRegion, fullPageClip, screenshotName, type LayoutMetrics } from './screenshot'
 
-const TOAST_WIDTH = 300
-const TOAST_HEIGHT = 250
-/** A recording's thumbnail has the Drive share row too. */
-const RECORDING_TOAST_HEIGHT = 300
-const RECORDING_TOAST_WIDTH = 360
+/** The thumbnail's frame; its height then follows its content (overlay:resize). */
+const TOAST_WIDTH = 360
+const TOAST_HEIGHT = 136
 
 /**
  * « Capture d'écran » (CLAUDE.md §6.8): File menu (⌘⇧2) or the page's right-click menu. The page
@@ -87,18 +85,24 @@ export class ScreenshotTool {
     if (!page || handle.window.isDestroyed()) return
     const size = image.getSize()
     const thumbnail = image.isEmpty() ? image : size.width / size.height > 2 ? image.resize({ width: 600 }) : image.resize({ height: 300 })
-    const width = recording ? RECORDING_TOAST_WIDTH : TOAST_WIDTH
-    const frame = {
-      x: page.x + page.width - width - 12,
-      y: page.y + page.height - (recording ? RECORDING_TOAST_HEIGHT : TOAST_HEIGHT) - 12,
-      width,
-      height: recording ? RECORDING_TOAST_HEIGHT : TOAST_HEIGHT
-    }
+    const frame = { x: page.x + page.width - TOAST_WIDTH - 12, y: page.y + page.height - TOAST_HEIGHT - 12, width: TOAST_WIDTH, height: TOAST_HEIGHT }
     void handle.overlay.open({ kind: 'screenshot-done', frame, preview: thumbnail.toDataURL(), name: path.split(/[/\\]/).pop()!, video, ...(recording ? { recording } : {}) })
   }
 
   reveal(): void {
     if (this.last) shell.showItemInFolder(this.last.path)
+  }
+
+  /** The last screenshot back in the clipboard (its thumbnail's « Copier »); false when its file is gone. */
+  async copyAgain(): Promise<boolean> {
+    if (!this.last || !this.last.path.toLowerCase().endsWith('.png')) return false
+    try {
+      const png = await readFile(this.last.path)
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+      return true
+    } catch {
+      return false
+    }
   }
 
   /** The thumbnail dragged out: the file itself goes (into a message, the Finder…). */

@@ -38,7 +38,7 @@ test('an unpacked extension loads from a folder and reloads when its files chang
   }, folder)
   await visit(chrome, 'zak://extensions')
   const page = await pageAt(app, 'zak://extensions')
-  await page.getByRole('button', { name: 'Charger une extension non empaquetée…' }).click()
+  await page.getByRole('button', { name: 'Charger une extension…' }).click()
   await expect(page.getByText('Fait maison')).toBeVisible()
   await expect(page.getByTestId('unpacked-path')).toContainText(folder)
 

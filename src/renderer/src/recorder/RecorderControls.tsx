@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RecorderCommand, RecorderSetup } from '@shared/tools'
 import { t } from '@shared/i18n'
+import { IconButton, ToolButton } from '../tools/ui'
 
 const api = window.zak
 
@@ -106,6 +107,12 @@ export function RecorderControls(): JSX.Element {
   const discarding = useRef(false)
   const elapsed = useRef(0)
   const stopped = useRef(false)
+  /** The microphone's own track (before the mix): cut and put back from the pill. */
+  const micTrack = useRef<MediaStreamTrack | null>(null)
+  const [hasMic, setHasMic] = useState(false)
+  const [muted, setMuted] = useState(false)
+  /** « Jeter » asks first: a take thrown away is gone. */
+  const [confirming, setConfirming] = useState(false)
 
   const release = (): void => tracks.current.forEach((track) => track.stop())
 
@@ -159,6 +166,8 @@ export function RecorderControls(): JSX.Element {
         return
       }
       const mic = await microphone(setup.mic)
+      micTrack.current = mic
+      setHasMic(mic !== null)
       const sound = mixAudio([mic, systemTrack].filter((track): track is MediaStreamTrack => track !== null))
       tracks.current = [screenTrack, ...(sound ? [sound.track] : [])]
       // The sources (and the mixer) stop with the recording too.
@@ -217,87 +226,84 @@ export function RecorderControls(): JSX.Element {
     return () => clearInterval(timer)
   }, [phase])
 
+  const toggleMic = (): void => {
+    const track = micTrack.current
+    if (!track) return
+    track.enabled = muted
+    setMuted(!muted)
+  }
+
   const recording = phase === 'recording' || phase === 'paused'
+  const label =
+    phase === 'paused' ? t('En pause') : phase === 'recording' ? t('Enregistrement') : phase === 'saving' ? t('Finalisation…') : phase === 'countdown' ? t('Prêt ?') : t('Préparation…')
   return (
     <div
       data-testid="recorder-controls"
       data-phase={phase}
-      className="drag fixed inset-1 flex cursor-grab items-center gap-1.5 rounded-full bg-frame/95 px-2 text-frame-text shadow-[0_2px_10px_rgb(0_0_0/0.35)] select-none"
+      className="tool-surface drag fixed inset-0 flex cursor-grab items-center gap-1.5 rounded-[14px] border border-cream-edge bg-cream py-2 pr-2.5 pl-[15px] select-none"
     >
       {phase === 'error' ? (
         <>
-          <span className="min-w-0 flex-1 truncate pl-2 text-[12.5px]">{t('Impossible d’enregistrer l’écran')}</span>
-          <PillButton label={t('Fermer')} onClick={() => void api.invoke('record:discard')}>
-            ✕
-          </PillButton>
+          <span className="min-w-0 flex-1 truncate text-[12px]">{t('Impossible d’enregistrer l’écran')}</span>
+          <IconButton icon="x" label={t('Fermer')} onClick={() => void api.invoke('record:discard')} />
+        </>
+      ) : confirming ? (
+        <>
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium" title={t('Supprimer cette prise ?')}>
+            {t('Supprimer cette prise ?')}
+          </span>
+          <ToolButton className="no-drag" autoFocus onClick={() => setConfirming(false)}>
+            {t('Garder')}
+          </ToolButton>
+          <ToolButton className="no-drag" kind="danger" onClick={() => stop(true)}>
+            {t('Supprimer')}
+          </ToolButton>
         </>
       ) : (
         <>
-          <span className="flex min-w-[76px] items-center gap-2 pl-2 font-mono text-[13px] tabular-nums" aria-live="polite">
-            <span
-              aria-hidden
-              className={`size-2.5 shrink-0 rounded-full ${phase === 'recording' ? 'animate-pulse bg-[#FF5A5F]' : phase === 'paused' ? 'bg-frame-sub' : 'bg-[#FF5A5F]/60'}`}
-            />
-            {phase === 'countdown' ? (
-              <span data-testid="recorder-countdown" className="font-sans text-[15px] font-bold">
-                {count}
-              </span>
-            ) : phase === 'starting' ? (
-              '…'
-            ) : (
-              <span data-testid="recorder-time">{clock(seconds)}</span>
-            )}
+          <span className="flex min-w-[94px] flex-1 items-center gap-[9px] pr-1.5">
+            <span aria-hidden className={`size-[7px] shrink-0 rounded-full ${phase === 'recording' ? 'animate-pulse bg-pink' : phase === 'paused' ? 'bg-cream-sub' : 'bg-pink/50'}`} />
+            <span className="min-w-0">
+              {/* The time is not announced each second: only the state is. */}
+              <strong className="block font-mono text-[13px] leading-tight font-medium tabular-nums">
+                {phase === 'countdown' ? <span data-testid="recorder-countdown">{count}</span> : phase === 'starting' ? '…' : <span data-testid="recorder-time">{clock(seconds)}</span>}
+              </strong>
+              <small className="mt-0.5 block truncate text-[9px] leading-tight text-cream-sub" aria-live="polite">
+                {label}
+              </small>
+            </span>
           </span>
-          <span className="flex-1" />
-          <PillButton
+          {hasMic && (
+            <IconButton
+              icon={muted ? 'mic-off' : 'mic'}
+              label={muted ? t('Activer le micro') : t('Couper le micro')}
+              pressed={muted}
+              disabled={phase === 'saving'}
+              onClick={toggleMic}
+            />
+          )}
+          <IconButton
+            icon={phase === 'paused' ? 'play' : 'pause'}
             label={phase === 'paused' ? t('Reprendre') : t('Pause')}
             disabled={!recording}
             onClick={() => command(phase === 'paused' ? 'resume' : 'pause')}
-          >
-            {phase === 'paused' ? <PlayGlyph /> : <PauseGlyph />}
-          </PillButton>
-          <PillButton label={t('Arrêter et enregistrer')} disabled={phase === 'saving'} onClick={() => stop(false)} primary>
-            <span className="size-3 rounded-[3px] bg-current" />
-          </PillButton>
-          <PillButton label={t('Jeter l’enregistrement')} disabled={phase === 'saving'} onClick={() => stop(true)}>
-            <TrashGlyph />
-          </PillButton>
+          />
+          <IconButton
+            icon="square"
+            label={t('Arrêter et enregistrer')}
+            disabled={phase === 'saving'}
+            onClick={() => stop(false)}
+            className="!bg-pink/15 !text-pink-button dark:!text-pink-soft"
+          />
+          <IconButton
+            icon="trash-2"
+            label={t('Jeter l’enregistrement')}
+            disabled={phase === 'saving'}
+            // Nothing recorded yet: nothing to lose, no question.
+            onClick={() => (recorder.current ? setConfirming(true) : stop(true))}
+          />
         </>
       )}
     </div>
   )
 }
-
-function PillButton(props: { label: string; onClick: () => void; disabled?: boolean; primary?: boolean; children: React.ReactNode }): JSX.Element {
-  return (
-    <button
-      type="button"
-      title={props.label}
-      aria-label={props.label}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      className={`no-drag grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 disabled:cursor-default disabled:opacity-40 ${
-        props.primary ? 'bg-[#FF5A5F] text-white hover:bg-[#ff3d43]' : 'bg-transparent text-frame-text hover:bg-white/10'
-      }`}
-    >
-      {props.children}
-    </button>
-  )
-}
-
-const PauseGlyph = (): JSX.Element => (
-  <svg viewBox="0 0 16 16" width={15} height={15} fill="currentColor" aria-hidden>
-    <rect x="3.5" y="2.5" width="3" height="11" rx="1" />
-    <rect x="9.5" y="2.5" width="3" height="11" rx="1" />
-  </svg>
-)
-const PlayGlyph = (): JSX.Element => (
-  <svg viewBox="0 0 16 16" width={15} height={15} fill="currentColor" aria-hidden>
-    <path d="M4.5 2.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L5.7 2.1a.8.8 0 0 0-1.2.7z" />
-  </svg>
-)
-const TrashGlyph = (): JSX.Element => (
-  <svg viewBox="0 0 16 16" width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 9h6.6l.7-9M6.8 7v4.5M9.2 7v4.5" />
-  </svg>
-)

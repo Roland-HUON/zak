@@ -34,9 +34,9 @@ export function CameraBubble({ label }: { label: string }): JSX.Element {
   }, [label])
 
   return (
-    <div data-testid="recorder-camera" className="drag fixed inset-1.5 cursor-grab overflow-hidden rounded-full border-[3px] border-white/90 bg-frame shadow-[0_4px_14px_rgb(0_0_0/0.35)]">
+    <div data-testid="recorder-camera" className="tool-surface drag fixed inset-0 cursor-grab overflow-hidden rounded-full border-[3px] border-cream bg-iris-bg">
       {failed ? (
-        <p className="m-0 flex h-full items-center justify-center p-6 text-center text-[12px] text-frame-text">{t('Caméra indisponible')}</p>
+        <p className="m-0 flex h-full items-center justify-center p-6 text-center text-[12px] text-iris-text">{t('Caméra indisponible')}</p>
       ) : (
         // Mirrored, as one sees oneself.
         <video ref={video} autoPlay muted playsInline className="size-full scale-x-[-1] object-cover" />

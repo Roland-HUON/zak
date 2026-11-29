@@ -139,6 +139,8 @@ export interface ExtensionBarSettings {
   order: string[]
   /** Extensions (and Zak tools, `zak:<tool>`) whose icon stays out of the sidebar; they keep working. */
   hidden: string[]
+  /** Icons chosen in place of their own, by id: an emoji, or an image as a data: URL (see `isImageIcon`). */
+  icons: Record<string, string>
 }
 
 export interface FavoriteInput {

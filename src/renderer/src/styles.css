@@ -39,6 +39,16 @@
   --color-cream-dim: #a3919b;
   --color-blush: #c8a8a8;
 
+  /*
+   * Zak's tools (CLAUDE.md §6.8): flat panels on the cream, no shadow. A raised card, a sunken
+   * field, and the violet of selections (its background, its text, the ink on a violet button).
+   */
+  --color-raised: #fcf8f6;
+  --color-field: #ebe2e2;
+  --color-iris-bg: #e8d5f3;
+  --color-iris-text: #763da1;
+  --color-iris-ink: #291a2b;
+
   /* Window + light card (sidebar) */
   --color-lavender: #e9e2fa;
   --color-ink: #2a1f45;
@@ -177,6 +187,13 @@ body {
 .emoji {
   font-family: var(--font-emoji);
 }
+/* On a 1x screen macOS draws a colour emoji about 2 px lower than on Retina: lifted back onto
+   the middle of the text next to it (measured on folder labels, DM Sans 13 px, emoji 16 px). */
+@media (max-resolution: 1.5dppx) {
+  .emoji-centered {
+    translate: 0 -2px;
+  }
+}
 
 .no-scrollbar {
   scrollbar-width: none;
@@ -234,6 +251,20 @@ body {
   font-weight: 700;
   text-transform: uppercase;
 }
+/* An icon chosen on zak://extensions, over the extension's own (CustomIcon). */
+.ext-action.custom-icon {
+  background-image: none !important;
+}
+.ext-action.custom-icon::after {
+  content: none !important;
+}
+.ext-custom-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
 .ext-action .badge {
   position: absolute;
   right: -2px;
@@ -290,7 +321,9 @@ body.internal #root {
  * cream panel and the light tokens of internal pages turn dark. Popovers (overlay) stay light.
  */
 @media (prefers-color-scheme: dark) {
-  body:not(.private):not(.overlay) {
+  /* …except the panels of Zak's tools (.tool-surface), which follow the theme there too. */
+  body:not(.private):not(.overlay),
+  body.overlay .tool-surface {
     --color-frame: #1c131c;
     --color-frame-2: #2c202c;
     --color-frame-3: #382938;
@@ -306,6 +339,10 @@ body.internal #root {
     --color-sub: #b9a5b2;
     --color-violet: #c4a6ff;
     --color-track: #4a3848;
+    --color-raised: #342733;
+    --color-field: #211920;
+    --color-iris-bg: #402d4d;
+    --color-iris-text: #ddb2ff;
   }
   body.internal .glass-card {
     background: rgb(255 255 255 / 0.05);
@@ -331,6 +368,69 @@ body.private {
   --color-cream-ink: #ffffff;
   --color-cream-sub: #c9bce8;
   --color-cream-dim: #8f7cc0;
+  --color-raised: #321d5e;
+  --color-field: #24163f;
+  --color-iris-bg: #45307a;
+  --color-iris-text: #ddb2ff;
+}
+
+/*
+ * Panels and pages of Zak's tools (src/renderer/src/tools/ui.tsx): one focus ring, and the form
+ * controls drawn by Zak (a switch is a checkbox, a select has no system arrow box).
+ */
+.tool-surface {
+  color: var(--color-cream-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.tool-surface :is(button, select, input, textarea, a, summary):focus-visible {
+  outline: 2px solid var(--color-iris);
+  outline-offset: 3px;
+}
+.tool-surface summary {
+  list-style: none;
+  cursor: pointer;
+}
+.tool-surface summary::-webkit-details-marker {
+  display: none;
+}
+.tool-surface details[open] > summary .tool-chevron {
+  rotate: 90deg;
+}
+.tool-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-cream-edge);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-calm);
+}
+.tool-switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-cream);
+  transition: transform 150ms var(--ease-calm);
+}
+.tool-switch:checked {
+  background: var(--color-iris);
+}
+.tool-switch:checked::before {
+  background: var(--color-iris-ink);
+  transform: translateX(12px);
+}
+.tool-switch:disabled {
+  cursor: default;
+  opacity: 0.4;
 }
 
 /* The system asks for less motion: no transitions, no animations. */

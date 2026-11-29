@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { OverlayRequest } from '@shared/types'
 import { getLang, t } from '@shared/i18n'
 import { languageMenu, languageName } from '@shared/tools'
+import { ToolIcon } from '../tools/icons'
+import { PanelHead, panelClass, ToolButton } from '../tools/ui'
+import { useFitHeight } from '../tools/useFitHeight'
 
 const api = window.zak
 
@@ -16,7 +19,8 @@ export function TranslationBubble({ request }: { request: Extract<OverlayRequest
   const [state, setState] = useState<State>(request.error ? { status: 'error' } : { status: 'loading' })
   const [copied, setCopied] = useState(false)
   const [attempt, setAttempt] = useState(request.error ? -1 : 0)
-  const card = useRef<HTMLDivElement>(null)
+  // The view is exactly the bubble's size: it follows the text's height.
+  const card = useFitHeight<HTMLDivElement>('translation')
 
   useEffect(() => {
     if (attempt < 0) return
@@ -30,17 +34,6 @@ export function TranslationBubble({ request }: { request: Extract<OverlayRequest
       live = false
     }
   }, [request.text, target, chosen, attempt])
-
-  // The view is exactly the bubble's size: it follows the text's height.
-  useLayoutEffect(() => {
-    const el = card.current
-    if (!el) return
-    const fit = (): void => void api.invoke('overlay:resize', el.offsetHeight + 12)
-    fit()
-    const observer = new ResizeObserver(fit)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
 
   const close = (): void => void api.invoke('overlay:close')
   const copy = (): void => {
@@ -57,66 +50,64 @@ export function TranslationBubble({ request }: { request: Extract<OverlayRequest
       aria-label={t('Traduction')}
       data-testid="translation-bubble"
       onKeyDown={(e) => e.key === 'Escape' && close()}
-      className="fixed inset-x-1 top-1 flex flex-col gap-2 rounded-[16px] border border-title/12 bg-white p-3.5 text-ink shadow-[0_2px_8px_rgb(0_0_0/0.16)]"
+      className={`${panelClass} fixed inset-x-0 top-0`}
     >
-      <div className="flex items-center gap-2 text-[12px] text-sub">
-        <span className="truncate">{source ? t('{language} →', { language: source }) : t('Traduire en')}</span>
-        <select
-          aria-label={t('Langue de la traduction')}
-          value={state.status === 'done' ? state.target : target}
-          onChange={(e) => {
-            setCopied(false)
-            setChosen(true)
-            setTarget(e.target.value)
-          }}
-          className="h-7 min-w-0 rounded-lg border border-track bg-white px-1.5 text-[12px] font-semibold text-title"
-        >
-          {[...recent, ...others].map((code) => (
-            <option key={code} value={code}>
-              {languageName(code, lang)}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={close}
-          aria-label={t('Fermer')}
-          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-lg text-[15px] text-sub hover:bg-violet/8"
-        >
-          ✕
-        </button>
-      </div>
-
-      {state.status === 'loading' && (
-        <p className="m-0 text-[14px] text-sub" aria-live="polite">
-          {t('Traduction…')}
-        </p>
-      )}
-      {state.status === 'error' && (
-        <div className="flex items-center gap-2" role="alert">
-          <p className="m-0 flex-1 text-[13.5px] text-pink-button">{t('La traduction n’a pas abouti. Vérifiez votre connexion.')}</p>
-          <button type="button" onClick={() => setAttempt((n) => Math.max(n, 0) + 1)} className="h-8 shrink-0 rounded-xl border border-track px-3 text-[12.5px] font-semibold text-sub hover:bg-violet/8">
-            {t('Réessayer')}
-          </button>
+      <div className="p-5">
+        <PanelHead icon="languages" title={t('Traduction')} onClose={close} className="mb-3.5" />
+        <div className="flex items-center gap-2.5 border-b border-cream-edge pb-4 text-[12px]">
+          <span className="truncate text-cream-sub">{source ? t('{language} détecté', { language: source }) : t('Traduire en')}</span>
+          {source && <ToolIcon name="arrow-right" size={15} className="text-cream-sub" />}
+          <select
+            aria-label={t('Langue de la traduction')}
+            value={state.status === 'done' ? state.target : target}
+            onChange={(e) => {
+              setCopied(false)
+              setChosen(true)
+              setTarget(e.target.value)
+            }}
+            className="min-w-0 cursor-pointer rounded-[7px] border-0 bg-raised px-[9px] py-[7px] text-[12px] text-iris-text"
+          >
+            {[...recent, ...others].map((code) => (
+              <option key={code} value={code}>
+                {languageName(code, lang)}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
-      {state.status === 'done' && (
-        <>
-          <p data-testid="translation-text" className="m-0 max-h-[280px] overflow-y-auto text-[14.5px] leading-snug whitespace-pre-wrap select-text">
-            {state.text}
+
+        {state.status === 'loading' && (
+          <p className="m-0 mt-[18px] text-[15px] leading-[1.75] text-cream-sub" aria-live="polite">
+            {t('Traduction…')}
           </p>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-sub/80">{t('Google Traduction')}</span>
-            <button
-              type="button"
-              autoFocus
-              onClick={copy}
-              className="ml-auto h-8 rounded-xl border border-track px-3 text-[12.5px] font-semibold text-sub hover:bg-violet/8"
-            >
-              {copied ? t('Copié') : t('Copier')}
-            </button>
+        )}
+        {state.status === 'error' && (
+          <div className="mt-[18px] flex items-center gap-2.5" role="alert">
+            <p className="m-0 flex-1 text-[13px] text-pink-button dark:text-pink-soft">{t('La traduction n’a pas abouti. Vérifie ta connexion.')}</p>
+            <ToolButton onClick={() => setAttempt((n) => Math.max(n, 0) + 1)}>{t('Réessayer')}</ToolButton>
           </div>
-        </>
+        )}
+        {state.status === 'done' && (
+          <>
+            <p data-testid="translation-text" className="m-0 my-[18px] max-h-[260px] overflow-y-auto text-[15px] leading-[1.75] whitespace-pre-wrap select-text">
+              {state.text}
+            </p>
+            <details>
+              <summary className="flex items-center gap-[7px] text-[11px] text-cream-sub">
+                <ToolIcon name="chevron-right" size={13} className="tool-chevron" />
+                {t('Voir le texte original')}
+              </summary>
+              <p className="m-0 mt-2.5 max-h-[140px] overflow-y-auto text-[12px] leading-[1.6] whitespace-pre-wrap text-cream-sub select-text">{request.text}</p>
+            </details>
+          </>
+        )}
+      </div>
+      {state.status === 'done' && (
+        <div className="flex items-center justify-between gap-3 border-t border-cream-edge px-5 py-[13px] text-[10px] text-cream-sub">
+          <span>{t('Google Traduction')}</span>
+          <ToolButton kind="primary" icon={copied ? 'check' : 'copy'} autoFocus onClick={copy}>
+            {copied ? t('Copié') : t('Copier')}
+          </ToolButton>
+        </div>
       )}
     </div>
   )

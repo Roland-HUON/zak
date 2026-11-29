@@ -19,12 +19,14 @@ import type {
   SidebarLayout
 } from '@shared/types'
 import { orderExtensions, toolBarId } from '@shared/extensionBar'
-import { toolActions, type ToolAction } from '@shared/tools'
+import { TOOL_EMOJIS, toolActions, type ToolAction } from '@shared/tools'
 import { APPEARANCE_PAGE_URL, EXTENSIONS_PAGE_URL, PASSWORDS_PAGE_URL } from '@shared/ipc'
 import { permissionLabel } from '../lib/permissions'
 import { SEARCH_ENGINES, type SearchEngine } from '@shared/url'
 import { callInternal } from './api'
 import { SmallButton, Toggle } from './ui'
+import { CustomIcon } from '../components/CustomIcon'
+import { IconPicker } from './IconPicker'
 import '../styles.css'
 import { LANGUAGES, LANG_CODES, plural, t } from '@shared/i18n'
 
@@ -531,15 +533,15 @@ interface BarItem {
   emoji: string | null
 }
 
-const TOOL_ITEMS: Record<ToolAction, { name: () => string; emoji: string }> = {
-  screenshot: { name: () => t('Capture d’écran'), emoji: '📸' },
-  record: { name: () => t('Enregistrement de l’écran'), emoji: '🎥' },
-  translate: { name: () => t('Traduction'), emoji: '🌐' },
-  colors: { name: () => t('Pipette'), emoji: '💧' },
-  brand: { name: () => t('Charte graphique'), emoji: '🎨' }
+const TOOL_NAMES: Record<ToolAction, () => string> = {
+  screenshot: () => t('Capture d’écran'),
+  record: () => t('Enregistrement de l’écran'),
+  translate: () => t('Traduction'),
+  colors: () => t('Pipette'),
+  brand: () => t('Charte graphique')
 }
 
-const toolItem = (action: ToolAction): BarItem => ({ id: toolBarId(action), name: TOOL_ITEMS[action].name(), icon: null, emoji: TOOL_ITEMS[action].emoji })
+const toolItem = (action: ToolAction): BarItem => ({ id: toolBarId(action), name: TOOL_NAMES[action](), icon: null, emoji: TOOL_EMOJIS[action] })
 
 /** Which extension icons the sidebar shows, and in what order (top of the sidebar, left to right). */
 function ExtensionBar(props: {
@@ -572,9 +574,18 @@ function ExtensionBar(props: {
     next.splice(index + delta, 0, id!)
     props.onChange({ ...props.bar, order: next })
   }
+  const [editing, setEditing] = useState<string | null>(null)
+  // Opened from zak://extensions (« Organiser la barre »): show this section.
+  useEffect(() => {
+    if (location.hash === '#extension-bar') setTimeout(() => document.getElementById('extension-bar')?.scrollIntoView(), 50)
+  }, [])
+  const setIcon = (id: string, icon: string | null): void => {
+    const { [id]: _previous, ...icons } = props.bar.icons
+    props.onChange({ ...props.bar, icons: icon ? { ...icons, [id]: icon } : icons })
+  }
   const setShown = (id: string, shown: boolean): void => {
     const hidden = props.bar.hidden.filter((h) => h !== id)
-    props.onChange({ order: ids, hidden: shown ? hidden : [...hidden, id] })
+    props.onChange({ ...props.bar, order: ids, hidden: shown ? hidden : [...hidden, id] })
   }
 
   return (
@@ -582,7 +593,7 @@ function ExtensionBar(props: {
       id="extension-bar"
       title={t('Extensions dans la barre latérale')}
       nav={t('Extensions')}
-      intro={t("Choisis les icônes d'extensions affichées en haut de la barre latérale, et leur ordre (de gauche à droite).")}
+      intro={t("Choisis les icônes d'extensions affichées en haut de la barre latérale, et leur ordre (de gauche à droite). Clique sur une icône pour la remplacer par un emoji ou une image.")}
     >
       {extensions && extensions.length === 0 && (
         <p className="m-0 border-t border-violet/10 py-3 text-[13px] text-sub">
@@ -595,38 +606,56 @@ function ExtensionBar(props: {
       <ol className="m-0 flex list-none flex-col p-0" data-testid="extension-bar-list">
         {ordered.map((ext, index) => {
           const shown = !props.bar.hidden.includes(ext.id)
+          const custom = props.bar.icons[ext.id]
+          const own = ext.emoji ? (
+            <span className="text-[17px] leading-none">{ext.emoji}</span>
+          ) : ext.icon ? (
+            <img src={ext.icon} alt="" className="size-5 rounded" />
+          ) : (
+            <span className="size-5 rounded bg-cream-edge" />
+          )
           return (
             <li
               key={ext.id}
               data-testid="extension-bar-item"
               data-extension-id={ext.id}
-              className="flex items-center gap-3 border-t border-violet/10 py-2.5"
+              className="flex flex-col gap-2 border-t border-violet/10 py-2.5"
             >
-              {ext.emoji ? (
-                <span aria-hidden className={`grid size-6 shrink-0 place-items-center text-[17px] ${shown ? '' : 'opacity-40'}`}>
-                  {ext.emoji}
-                </span>
-              ) : ext.icon ? (
-                <img src={ext.icon} alt="" className={`size-6 shrink-0 rounded ${shown ? '' : 'opacity-40'}`} />
-              ) : (
-                <span className="size-6 shrink-0 rounded bg-cream-edge" />
-              )}
-              <span className={`min-w-0 flex-1 truncate text-[13.5px] font-semibold ${shown ? 'text-ink' : 'text-sub'}`}>
-                {ext.name}
-              </span>
-              <div className="flex shrink-0 gap-1">
-                <ArrowButton label={t('Monter {name}', { name: ext.name })} disabled={index === 0} onClick={() => move(index, -1)}>
-                  ↑
-                </ArrowButton>
-                <ArrowButton
-                  label={t('Descendre {name}', { name: ext.name })}
-                  disabled={index === ordered.length - 1}
-                  onClick={() => move(index, 1)}
+              <div className="flex items-center gap-3">
+                {/* Click: another icon (an emoji or an image), as for favorites. */}
+                <button
+                  type="button"
+                  data-testid="extension-bar-icon"
+                  title={t('Changer l’icône de {name}', { name: ext.name })}
+                  aria-label={t('Changer l’icône de {name}', { name: ext.name })}
+                  aria-expanded={editing === ext.id}
+                  onClick={() => setEditing(editing === ext.id ? null : ext.id)}
+                  className={`grid size-7 shrink-0 cursor-pointer place-items-center rounded-[8px] border hover:border-violet/40 ${
+                    editing === ext.id ? 'border-violet/60' : 'border-transparent'
+                  } ${shown ? '' : 'opacity-40'}`}
                 >
-                  ↓
-                </ArrowButton>
+                  {custom ? <CustomIcon icon={custom} size={20} /> : own}
+                </button>
+                <span className={`min-w-0 flex-1 truncate text-[13.5px] font-semibold ${shown ? 'text-ink' : 'text-sub'}`}>
+                  {ext.name}
+                </span>
+                <div className="flex shrink-0 gap-1">
+                  <ArrowButton label={t('Monter {name}', { name: ext.name })} disabled={index === 0} onClick={() => move(index, -1)}>
+                    ↑
+                  </ArrowButton>
+                  <ArrowButton
+                    label={t('Descendre {name}', { name: ext.name })}
+                    disabled={index === ordered.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    ↓
+                  </ArrowButton>
               </div>
               <Toggle label={t('Afficher {name} dans la barre latérale', { name: ext.name })} on={shown} onChange={(on) => setShown(ext.id, on)} />
+              </div>
+              {editing === ext.id && (
+                <IconPicker icon={custom} onIcon={(icon) => setIcon(ext.id, icon)} name={ext.name} fallback={own} className="pl-10" />
+              )}
             </li>
           )
         })}

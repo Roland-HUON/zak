@@ -55,7 +55,7 @@ test('manage an extension on zak://extensions', async () => {
   const card = page.getByRole('listitem').filter({ hasText: NAME })
   await expect(card).toBeVisible()
   await expect(card).toContainText('1.2.3')
-  await expect(card.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+  await expect(card.locator('img').first()).toHaveAttribute('src', /^data:image\/png;base64,/)
   const id = (await card.getAttribute('data-extension-id'))!
   expect(await loadedIds()).toContain(id)
 

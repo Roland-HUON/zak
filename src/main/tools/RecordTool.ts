@@ -23,8 +23,8 @@ import type { ScreenshotTool } from './ScreenshotTool'
 import type { Recordings } from './Recordings'
 
 const BUBBLE_SIZE = 200
-const CONTROLS_WIDTH = 236
-const CONTROLS_HEIGHT = 52
+const CONTROLS_WIDTH = 330
+const CONTROLS_HEIGHT = 54
 const MARGIN = 24
 
 /** E2E tests: no real screen (the test app has no screen recording permission), a drawn picture. */

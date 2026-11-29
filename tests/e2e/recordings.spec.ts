@@ -84,7 +84,7 @@ test('a recording is shared through Google Drive: sign in, upload, link copied, 
 
     // « Partager un lien »: uploaded to the « Zak » folder, open to anyone with the link, copied.
     await expect.poll(() => overlayOf(app)?.getByTestId('recording-share').getAttribute('data-state') ?? null, { timeout: 10_000 }).toBe('none')
-    await overlayOf(app)!.getByRole('button', { name: 'Partager un lien (Google Drive)' }).click()
+    await overlayOf(app)!.getByRole('button', { name: 'Partager via Drive' }).click()
     await expect(overlayOf(app)!.getByTestId('recording-share')).toHaveAttribute('data-state', 'done', { timeout: 10_000 })
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('https://drive.google.com/file/d/file1/view')
     const video = readdirSync(downloads).find((f) => /\.(mp4|webm)$/.test(f))!

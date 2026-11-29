@@ -22,8 +22,9 @@ import type { BrowserWindowHandle, WindowManager } from '../windows/WindowManage
 import { fetchSiteIcon } from '../sidebar/siteIcon'
 import { BRAND_WORLD_ID, brandScript } from './brandScript'
 
-const TOAST_WIDTH = 300
-const TOAST_HEIGHT = 196
+/** The thumbnail's frame; its height then follows its content (overlay:resize). */
+const TOAST_WIDTH = 344
+const TOAST_HEIGHT = 380
 const MAX_LOGO_BYTES = 600_000
 const PREVIEW_WIDTH = 960
 
@@ -242,7 +243,7 @@ export class ColorTool {
     const active = target.tabs.getActive()
     const page = active ? target.tabs.pageBounds(active.id) : null
     if (!page) return
-    const height = toast.mode === 'picked' ? TOAST_HEIGHT : toast.mode === 'scanning' ? 64 : 150
+    const height = toast.mode === 'picked' ? TOAST_HEIGHT : toast.mode === 'scanning' ? 52 : 120
     const frame = { x: page.x + page.width - TOAST_WIDTH - 12, y: page.y + page.height - height - 12, width: TOAST_WIDTH, height }
     void target.overlay.open({ kind: 'colors-toast', frame, toast })
   }

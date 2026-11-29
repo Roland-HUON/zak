@@ -3,9 +3,10 @@ import { StrictMode, useCallback, useEffect, useState, type FormEvent } from 're
 import { createRoot } from 'react-dom/client'
 import { formatDuration, type RecordingInfo, type RecordingsPageState } from '@shared/recordings'
 import { callInternal } from './api'
-import { SmallButton, Toggle } from './ui'
 import '../styles.css'
 import { locale, t } from '@shared/i18n'
+import { ToolIcon } from '../tools/icons'
+import { Empty, IconButton, inputClass, Note, Notice, PageHead, Pill, SectionHead, Success, Switch, ToolButton, ToolMark, ToolPage } from '../tools/ui'
 
 const isMac = navigator.platform.startsWith('Mac')
 
@@ -14,13 +15,36 @@ const sizeOf = (bytes: number): string => {
   return new Intl.NumberFormat(locale(), { style: 'unit', unit, maximumFractionDigits: 1 }).format(value)
 }
 
-const dateOf = (time: number): string =>
-  new Date(time).toLocaleString(locale(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const timeOf = (time: number): string => new Date(time).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+
+const startOfDay = (time: number): number => new Date(time).setHours(0, 0, 0, 0)
+
+/** « Aujourd’hui », « Hier », or the date. */
+function dayName(day: number): string {
+  const today = startOfDay(Date.now())
+  if (day === today) return t('Aujourd’hui')
+  if (day === startOfDay(today - 1)) return t('Hier')
+  return new Date(day).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+/** The recordings by day, the latest first (as they come). */
+function byDay(recordings: RecordingInfo[]): { day: number; items: RecordingInfo[] }[] {
+  const days: { day: number; items: RecordingInfo[] }[] = []
+  for (const rec of recordings) {
+    const day = startOfDay(rec.createdAt)
+    const last = days.at(-1)
+    if (last?.day === day) last.items.push(rec)
+    else days.push({ day, items: [rec] })
+  }
+  return days
+}
+
+type Run = (promise: Promise<unknown>, done?: string) => void
 
 /**
  * zak://recordings (CLAUDE.md §6.8): the screen recordings made with Zak, à la Loom: watch one,
- * share it by a link (the user's own Google Drive), copy the link again, stop sharing. Google
- * Drive is connected (and the sharing set up) here.
+ * share it by a link (the user's own Google Drive), copy the link again, stop sharing. The videos
+ * come first; Google Drive is connected (and the sharing set up) in a block under them.
  */
 function RecordingsPage(): JSX.Element {
   const [state, setState] = useState<RecordingsPageState | null>(null)
@@ -53,7 +77,7 @@ function RecordingsPage(): JSX.Element {
     return () => clearTimeout(timer)
   }, [notice])
 
-  const run = (promise: Promise<unknown>, done?: string): void => {
+  const run: Run = (promise, done) => {
     setError(null)
     promise
       .then(() => {
@@ -78,236 +102,150 @@ function RecordingsPage(): JSX.Element {
   }
 
   return (
-    <main className="mx-auto flex max-w-[1040px] flex-col gap-6 px-6 py-10">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="m-0 font-serif text-[34px] font-semibold text-cream-ink">{t('Enregistrements')}</h1>
-        <button
-          type="button"
-          onClick={() => run(callInternal('recordings/record', null))}
-          className="flex h-10 cursor-pointer items-center gap-2 rounded-full border-0 bg-pink-button px-5 text-[14px] font-semibold text-white hover:bg-pink"
-        >
-          <span aria-hidden className="size-2.5 rounded-full bg-white" />
-          {t('Nouvel enregistrement')}
-          <kbd className="font-sans text-[12px] opacity-80">{isMac ? '⌘⇧E' : t('Ctrl+Maj+E')}</kbd>
-        </button>
-      </header>
+    <ToolPage>
+      <PageHead caption={t('Ta bibliothèque')} title={t('Enregistrements')} sub={t('Tes vidéos, au même endroit.')}>
+        <ToolButton kind="primary" icon="plus" title={isMac ? '⌘⇧E' : t('Ctrl+Maj+E')} onClick={() => run(callInternal('recordings/record', null))}>
+          {t('Nouvelle vidéo')}
+        </ToolButton>
+      </PageHead>
 
-      {(notice || error) && (
-        <p role={error ? 'alert' : 'status'} className={`m-0 rounded-[12px] bg-white/70 px-4 py-3 text-[13px] ${error ? 'text-pink-button' : 'text-ink'}`}>
-          {error ?? notice}
-        </p>
+      <Notice notice={notice} error={error} />
+
+      {state && state.recordings.length === 0 && (
+        <Empty icon="clapperboard">
+          <p className="m-0 max-w-[420px] leading-[1.6]">{t('Aucune vidéo pour l’instant. Enregistre ton écran, avec ta caméra et ta voix, puis partage la vidéo par un simple lien.')}</p>
+        </Empty>
       )}
 
-      {state && <DriveCard state={state} connecting={connecting} onConnect={connect} setOptions={setOptions} run={run} />}
+      {state &&
+        byDay(state.recordings).map(({ day, items }, index) => (
+          <section key={day} aria-labelledby={`day-${day}`}>
+            <SectionHead
+              id={`day-${day}`}
+              title={
+                <>
+                  {dayName(day)} <Pill>{items.length}</Pill>
+                </>
+              }
+            >
+              {index === 0 && <Note icon="hard-drive">{t('Sur ton ordinateur')}</Note>}
+            </SectionHead>
+            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+              {items.map((rec) => (
+                <RecordingRow key={rec.id} rec={rec} driveReady={state.drive.configured} run={run} />
+              ))}
+            </ul>
+          </section>
+        ))}
 
-      <section aria-labelledby="list" className="flex flex-col gap-3">
-        <h2 id="list" className="m-0 text-[17px] font-bold text-cream-ink">
-          {t('Vos vidéos')} <span className="text-[13px] font-normal text-cream-sub">{state?.recordings.length || ''}</span>
-        </h2>
-        {state && state.recordings.length === 0 && (
-          <p className="m-0 rounded-[16px] border border-dashed border-cream-edge px-6 py-10 text-center text-[14px] text-cream-sub">
-            {t('Aucun enregistrement. Enregistrez votre écran avec votre caméra et votre micro, puis partagez la vidéo par un simple lien.')}
-          </p>
-        )}
-        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4 p-0">
-          {state?.recordings.map((rec) => (
-            <RecordingCard key={rec.id} rec={rec} driveReady={state.drive.configured} run={run} />
-          ))}
-        </ul>
-      </section>
-    </main>
+      {state && <DriveBlock state={state} connecting={connecting} onConnect={connect} setOptions={setOptions} run={run} />}
+
+      <Note icon="lock-keyhole" className="mt-4">
+        {t('Tes vidéos restent locales tant que tu ne les partages pas.')}
+      </Note>
+    </ToolPage>
   )
 }
 
-function DriveCard(props: {
-  state: RecordingsPageState
-  connecting: boolean
-  onConnect: () => void
-  setOptions: (patch: { autoShare?: boolean; publicLink?: boolean; driveClientId?: string; driveClientSecret?: string }) => void
-  run: (promise: Promise<unknown>, done?: string) => void
-}): JSX.Element {
-  const { drive } = props.state
-  const [editingClient, setEditingClient] = useState(false)
-  return (
-    <section aria-labelledby="drive" className="glass-card flex flex-col gap-3 rounded-[18px] px-5 py-4" data-testid="drive-card">
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-white" aria-hidden>
-          <DriveLogo />
-        </div>
-        <div className="min-w-[220px] flex-1">
-          <h2 id="drive" className="m-0 text-[15px] font-bold text-title">
-            {t('Partage par Google Drive')}
-          </h2>
-          <p className="m-0 text-[13px] text-sub" data-testid="drive-status">
-            {!drive.configured
-              ? t('À configurer une fois : Zak a besoin d’un identifiant client Google (voir ci-dessous).')
-              : drive.connected
-                ? t('Connecté à {email}. Les vidéos partagées vont dans le dossier « Zak » de votre Drive.', { email: drive.email ?? t('votre compte') })
-                : t('Connectez votre Google Drive : chaque vidéo partagée y est envoyée et son lien copié. Zak ne voit que les fichiers qu’il y a mis.')}
-          </p>
-        </div>
-        {drive.configured &&
-          (drive.connected ? (
-            <SmallButton onClick={() => props.run(callInternal('recordings/disconnect', null), t('Google Drive est déconnecté.'))}>{t('Déconnecter')}</SmallButton>
-          ) : (
-            <SmallButton danger disabled={props.connecting} onClick={props.onConnect}>
-              {props.connecting ? t('Connexion dans l’onglet ouvert…') : t('Connecter Google Drive')}
-            </SmallButton>
-          ))}
-      </div>
-
-      {drive.connected && (
-        <div className="flex flex-col gap-2 border-t border-violet/10 pt-3">
-          <OptionRow
-            label={t('Partager automatiquement chaque enregistrement')}
-            hint={t('Dès la fin d’un enregistrement, la vidéo part sur Drive et son lien est copié.')}
-            on={props.state.autoShare}
-            onChange={(autoShare) => props.setOptions({ autoShare })}
-          />
-          <OptionRow
-            label={t('Toute personne ayant le lien peut regarder')}
-            hint={t('Sinon, la vidéo reste privée dans votre Drive : vous choisissez avec qui la partager dans Drive.')}
-            on={props.state.publicLink}
-            onChange={(publicLink) => props.setOptions({ publicLink })}
-          />
-        </div>
-      )}
-
-      {(!drive.configured || drive.ownClient || editingClient) && (
-        <ClientForm
-          ownClient={drive.ownClient}
-          onSave={(driveClientId, driveClientSecret) => {
-            props.setOptions({ driveClientId, driveClientSecret })
-            setEditingClient(false)
-          }}
-        />
-      )}
-      {drive.configured && !drive.ownClient && !editingClient && !drive.connected && (
-        <button type="button" onClick={() => setEditingClient(true)} className="w-fit border-0 bg-transparent p-0 text-[12px] font-semibold text-violet">
-          {t('Utiliser mon propre identifiant client Google')}
-        </button>
-      )}
-    </section>
-  )
-}
-
-function OptionRow(props: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }): JSX.Element {
-  return (
-    <div className="flex items-start gap-3">
-      <div className="min-w-0 flex-1">
-        <p className="m-0 text-[13.5px] font-semibold text-ink">{props.label}</p>
-        <p className="m-0 text-[12.5px] text-sub">{props.hint}</p>
-      </div>
-      <Toggle label={props.label} on={props.on} onChange={props.onChange} />
-    </div>
-  )
-}
-
-/** A Google OAuth client of one's own (« Desktop app »), when the build has none (docs/DRIVE.md). */
-function ClientForm(props: { ownClient: boolean; onSave: (id: string, secret: string) => void }): JSX.Element {
-  const [id, setId] = useState('')
-  const [secret, setSecret] = useState('')
-  const submit = (e: FormEvent): void => {
-    e.preventDefault()
-    props.onSave(id.trim(), secret.trim())
-  }
-  const field = 'h-9 min-w-0 flex-1 rounded-[10px] border border-cream-edge bg-white px-3 font-mono text-[12.5px] text-cream-ink outline-none focus:border-pink'
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-2 border-t border-violet/10 pt-3" aria-label={t('Identifiant client Google')}>
-      <p className="m-0 text-[12.5px] text-sub">
-        {props.ownClient
-          ? t('Zak utilise votre propre identifiant client Google. Laissez vide et enregistrez pour revenir à celui de Zak.')
-          : t('Dans console.cloud.google.com : un projet, l’API Google Drive activée, un écran de consentement, puis Identifiants → « ID client OAuth » de type « Application de bureau ». Collez ici l’ID client et le code secret.')}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <input value={id} onChange={(e) => setId(e.target.value)} placeholder="1234-abcd.apps.googleusercontent.com" aria-label={t('ID client')} className={field} />
-        <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="GOCSPX-…" aria-label={t('Code secret du client')} type="password" className={field} />
-        <SmallButton submit>{t('Enregistrer')}</SmallButton>
-      </div>
-    </form>
-  )
-}
-
-function RecordingCard({ rec, driveReady, run }: { rec: RecordingInfo; driveReady: boolean; run: (promise: Promise<unknown>, done?: string) => void }): JSX.Element {
+function RecordingRow({ rec, driveReady, run }: { rec: RecordingInfo; driveReady: boolean; run: Run }): JSX.Element {
   const [confirming, setConfirming] = useState(false)
   const { share } = rec
+  const title = rec.name.replace(/\.[a-z0-9]+$/i, '')
+  const format = rec.name.split('.').pop()?.toUpperCase() ?? ''
+  const reveal = isMac ? t('Afficher dans le Finder') : t('Afficher dans le dossier')
   return (
-    <li data-testid="recording" data-share={share.state} className="glass-card flex flex-col overflow-hidden rounded-[16px]">
-      <button
-        type="button"
-        disabled={!rec.exists}
-        onClick={() => run(callInternal('recordings/play', { id: rec.id }))}
-        title={rec.exists ? t('Regarder') : t('Le fichier n’est plus là.')}
-        className="group relative aspect-video w-full cursor-pointer overflow-hidden border-0 bg-frame p-0 disabled:cursor-default"
-      >
-        {rec.thumbnail && <img src={rec.thumbnail} alt="" className={`size-full object-cover ${rec.exists ? '' : 'opacity-40'}`} />}
+    <li data-testid="recording" data-share={share.state} className="grid overflow-hidden rounded-2xl border border-cream-edge bg-raised sm:grid-cols-[43%_1fr]">
+      <div className="relative grid min-h-[160px] place-items-center overflow-hidden bg-frame sm:min-h-[195px]">
+        {rec.thumbnail && <img src={rec.thumbnail} alt="" className={`absolute inset-0 size-full object-cover ${rec.exists ? '' : 'opacity-40'}`} />}
         {rec.exists && (
-          <span className="absolute inset-0 grid place-items-center bg-black/0 transition-colors group-hover:bg-black/25" aria-hidden>
-            <span className="grid size-12 place-items-center rounded-full bg-white/90 text-[18px] text-frame opacity-0 transition-opacity group-hover:opacity-100">▶</span>
-          </span>
+          <button
+            type="button"
+            onClick={() => run(callInternal('recordings/play', { id: rec.id }))}
+            aria-label={t('Regarder {name}', { name: title })}
+            title={t('Regarder')}
+            className="absolute bottom-3 left-3 grid size-8 cursor-pointer place-items-center rounded-full border border-[#F3EDEA]/50 bg-[#1C131C]/50 text-[#F3EDEA] hover:bg-[#1C131C]/75"
+          >
+            <ToolIcon name="play" size={15} />
+          </button>
         )}
-        <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">{formatDuration(rec.duration)}</span>
-      </button>
-      <div className="flex flex-col gap-2 px-3.5 py-3">
-        <div className="min-w-0">
-          <p className="m-0 truncate text-[13.5px] font-semibold text-cream-ink" title={rec.name}>
-            {rec.name}
-          </p>
-          <p className="m-0 text-[12px] text-cream-sub">
-            {dateOf(rec.createdAt)}
-            {rec.exists ? ` · ${sizeOf(rec.size)}` : ` · ${t('Fichier supprimé')}`}
-          </p>
-        </div>
+        <small className="absolute right-3 bottom-3 rounded-[5px] bg-[#1C131C]/70 px-[7px] py-1 font-mono text-[10px] text-[#F3EDEA]">{formatDuration(rec.duration)}</small>
+      </div>
 
-        {share.state === 'uploading' ? (
-          <div className="flex h-8 items-center gap-2" role="status">
-            <span className="text-[12px] font-semibold text-sub">{t('Envoi sur Google Drive…')}</span>
-            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-track">
-              <span className="block h-full rounded-full bg-pink" style={{ width: `${Math.round(share.progress * 100)}%` }} />
+      <div className="flex min-w-0 flex-col items-start gap-2.5 p-[22px]">
+        <h3 className="m-0 max-w-full truncate text-[16px] font-medium" title={rec.name}>
+          {title}
+        </h3>
+        <p className="m-0 text-[11px] text-cream-sub">
+          {timeOf(rec.createdAt)}
+          <br />
+          {rec.exists ? `${format} · ${sizeOf(rec.size)}` : t('Fichier supprimé')}
+        </p>
+
+        {share.state === 'uploading' && (
+          <div className="flex w-full items-center gap-2" role="status">
+            <span className="text-[11px] text-cream-sub">{t('Envoi sur Google Drive…')}</span>
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-field">
+              <span className="block h-full rounded-full bg-iris" style={{ width: `${Math.round(share.progress * 100)}%` }} />
             </span>
-            <span className="w-9 text-right font-mono text-[11px] text-sub">{Math.round(share.progress * 100)} %</span>
-          </div>
-        ) : share.state === 'done' && share.link ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <SmallButton onClick={() => run(callInternal('recordings/copyLink', { id: rec.id }), t('Lien copié.'))}>{t('Copier le lien')}</SmallButton>
-            <a href={share.link} target="_blank" rel="noreferrer" className="text-[12.5px] font-semibold text-violet">
-              {t('Ouvrir dans Drive')}
-            </a>
-            <span className="flex-1" />
-            <SmallButton onClick={() => run(callInternal('recordings/unshare', { id: rec.id }), t('La vidéo n’est plus partagée.'))}>{t('Ne plus partager')}</SmallButton>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {share.state === 'error' && (
-              <p className="m-0 text-[12px] text-pink-button" role="alert">
-                {share.error}
-              </p>
-            )}
-            <SmallButton danger disabled={!rec.exists || !driveReady} onClick={() => run(callInternal('recordings/share', { id: rec.id }))}>
-              {share.state === 'error' ? t('Réessayer') : t('Partager un lien (Google Drive)')}
-            </SmallButton>
+            <span className="w-9 text-right font-mono text-[10px] text-cream-sub">{Math.round(share.progress * 100)} %</span>
           </div>
         )}
+        {share.state === 'done' && share.link && <Success>{t('Partagée par un lien')}</Success>}
+        {share.state === 'error' && (
+          <p className="m-0 text-[11px] text-pink-button dark:text-pink-soft" role="alert">
+            {share.error}
+          </p>
+        )}
 
-        <div className="flex items-center gap-1.5 border-t border-violet/10 pt-2">
-          {rec.exists && (
-            <SmallButton onClick={() => run(callInternal('recordings/reveal', { id: rec.id }))}>
-              {isMac ? t('Afficher dans le Finder') : t('Afficher dans le dossier')}
-            </SmallButton>
-          )}
-          <span className="flex-1" />
+        <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-1">
           {confirming ? (
             <>
-              {rec.share.link && (
-                <SmallButton danger onClick={() => run(callInternal('recordings/remove', { id: rec.id, fromDrive: true }))}>
+              <span className="w-full text-[12px]">{t('Retirer cette vidéo de la liste ? Le fichier reste sur ton ordinateur.')}</span>
+              <ToolButton onClick={() => run(callInternal('recordings/remove', { id: rec.id, fromDrive: false }))}>{t('Retirer de la liste')}</ToolButton>
+              {share.link && (
+                <ToolButton kind="danger" onClick={() => run(callInternal('recordings/remove', { id: rec.id, fromDrive: true }))}>
                   {t('Retirer, et de Drive')}
-                </SmallButton>
+                </ToolButton>
               )}
-              <SmallButton onClick={() => run(callInternal('recordings/remove', { id: rec.id, fromDrive: false }))}>{t('Retirer de la liste')}</SmallButton>
-              <SmallButton onClick={() => setConfirming(false)}>{t('Annuler')}</SmallButton>
+              <ToolButton kind="ghost" onClick={() => setConfirming(false)}>
+                {t('Annuler')}
+              </ToolButton>
             </>
           ) : (
-            <SmallButton onClick={() => setConfirming(true)}>{t('Retirer')}</SmallButton>
+            <>
+              {share.state === 'done' && share.link ? (
+                <>
+                  <ToolButton icon="copy" onClick={() => run(callInternal('recordings/copyLink', { id: rec.id }), t('Lien copié.'))}>
+                    {t('Copier le lien')}
+                  </ToolButton>
+                  <a
+                    href={share.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[34px] items-center gap-[7px] rounded-lg border border-cream-edge px-3 py-2 text-[12px] leading-tight font-medium whitespace-nowrap text-cream-ink no-underline hover:bg-field"
+                  >
+                    <ToolIcon name="external-link" size={15} />
+                    {t('Ouvrir dans Drive')}
+                  </a>
+                  <ToolButton kind="ghost" onClick={() => run(callInternal('recordings/unshare', { id: rec.id }), t('La vidéo n’est plus partagée.'))}>
+                    {t('Ne plus partager')}
+                  </ToolButton>
+                </>
+              ) : (
+                share.state !== 'uploading' && (
+                  <ToolButton
+                    icon="link"
+                    disabled={!rec.exists || !driveReady}
+                    title={driveReady ? undefined : t('Configure d’abord le partage avec Google Drive, plus bas.')}
+                    onClick={() => run(callInternal('recordings/share', { id: rec.id }))}
+                  >
+                    {share.state === 'error' ? t('Réessayer') : t('Partager')}
+                  </ToolButton>
+                )
+              )}
+              {rec.exists && <IconButton icon="folder-open" label={reveal} onClick={() => run(callInternal('recordings/reveal', { id: rec.id }))} />}
+              <IconButton icon="trash-2" label={t('Retirer la vidéo')} onClick={() => setConfirming(true)} />
+            </>
           )}
         </div>
       </div>
@@ -315,16 +253,137 @@ function RecordingCard({ rec, driveReady, run }: { rec: RecordingInfo; driveRead
   )
 }
 
-const DriveLogo = (): JSX.Element => (
-  <svg viewBox="0 0 87.3 78" width="26" height="24" aria-hidden>
-    <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3L27.5 53H0c0 1.55.4 3.1 1.2 4.5z" fill="#0066da" />
-    <path d="M43.65 25 29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5A9 9 0 0 0 0 53h27.5z" fill="#00ac47" />
-    <path d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5z" fill="#ea4335" />
-    <path d="M43.65 25 57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d" />
-    <path d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc" />
-    <path d="M73.4 26.5 60.7 4.5c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25 59.8 53h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00" />
-  </svg>
-)
+/** Sharing through Google Drive: optional, so folded under the videos. Its state shows without opening it. */
+function DriveBlock(props: {
+  state: RecordingsPageState
+  connecting: boolean
+  onConnect: () => void
+  setOptions: (patch: { autoShare?: boolean; publicLink?: boolean; driveClientId?: string; driveClientSecret?: string }) => void
+  run: Run
+}): JSX.Element {
+  const { drive } = props.state
+  // zak://recordings#drive opens it (from a thumbnail, a link).
+  const [open, setOpen] = useState(location.hash === '#drive')
+  return (
+    <section aria-labelledby="drive" data-testid="drive-card" className="mt-6 overflow-hidden rounded-xl border border-cream-edge">
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <ToolMark icon="cloud" size={30} quiet />
+        <div className="min-w-[200px] flex-1">
+          <h2 id="drive" className="m-0 text-[12px] font-medium">
+            {t('Partager avec Google Drive')}
+          </h2>
+          <p className="m-0 text-[11px] text-cream-sub" data-testid="drive-status">
+            {!drive.configured ? t('Configuration facultative') : drive.connected ? t('Connecté à {email}', { email: drive.email ?? t('ton compte') }) : t('Pas encore connecté')}
+          </p>
+        </div>
+        {drive.configured &&
+          (drive.connected ? (
+            <ToolButton onClick={() => props.run(callInternal('recordings/disconnect', null), t('Google Drive est déconnecté.'))}>{t('Déconnecter')}</ToolButton>
+          ) : (
+            <ToolButton kind="primary" disabled={props.connecting} onClick={props.onConnect}>
+              {props.connecting ? t('Connexion dans l’onglet ouvert…') : t('Connecter Google Drive')}
+            </ToolButton>
+          ))}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="drive-settings"
+          onClick={() => setOpen(!open)}
+          className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] text-iris-text"
+        >
+          {open ? t('Replier') : t('Configurer')}
+          <ToolIcon name="chevron-right" size={13} className={`transition-[rotate] ${open ? 'rotate-90' : ''}`} />
+        </button>
+      </div>
+
+      {open && (
+        <div id="drive-settings" className="flex flex-col gap-3.5 px-[18px] pb-[18px] text-[12px] leading-[1.6]">
+          <p className="m-0 text-cream-sub">
+            {drive.connected
+              ? t('Les vidéos partagées vont dans le dossier « Zak » de ton Drive. Zak n’y voit que les fichiers qu’il a mis.')
+              : t('Chaque vidéo que tu partages est envoyée sur ton Google Drive et son lien est copié. Zak n’y voit que les fichiers qu’il a mis.')}
+          </p>
+
+          {drive.connected && (
+            <>
+              <OptionRow
+                label={t('Partager automatiquement chaque enregistrement')}
+                hint={t('Dès la fin d’un enregistrement, la vidéo part sur Drive et son lien est copié.')}
+                on={props.state.autoShare}
+                onChange={(autoShare) => props.setOptions({ autoShare })}
+              />
+              <OptionRow
+                label={t('Toute personne ayant le lien peut regarder')}
+                hint={t('Sinon, la vidéo reste privée dans ton Drive : tu choisis avec qui la partager dans Drive.')}
+                on={props.state.publicLink}
+                onChange={(publicLink) => props.setOptions({ publicLink })}
+              />
+            </>
+          )}
+
+          <ClientForm configured={drive.configured} ownClient={drive.ownClient} onSave={(driveClientId, driveClientSecret) => props.setOptions({ driveClientId, driveClientSecret })} />
+        </div>
+      )}
+    </section>
+  )
+}
+
+function OptionRow(props: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }): JSX.Element {
+  return (
+    <div className="flex items-center gap-3 border-t border-cream-edge pt-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 font-medium">{props.label}</p>
+        <p className="m-0 text-[11px] text-cream-sub">{props.hint}</p>
+      </div>
+      <Switch role="switch" label={props.label} on={props.on} onChange={props.onChange} />
+    </div>
+  )
+}
+
+/** A Google OAuth client of one's own (« Desktop app »), when the build has none (docs/DRIVE.md). */
+function ClientForm(props: { configured: boolean; ownClient: boolean; onSave: (id: string, secret: string) => void }): JSX.Element {
+  const [id, setId] = useState('')
+  const [secret, setSecret] = useState('')
+  const submit = (e: FormEvent): void => {
+    e.preventDefault()
+    props.onSave(id.trim(), secret.trim())
+    setId('')
+    setSecret('')
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3 border-t border-cream-edge pt-3.5" aria-label={t('Identifiant client Google')}>
+      <p className="m-0">
+        {props.ownClient
+          ? t('Zak utilise ton propre identifiant client Google. Laisse vide et enregistre pour revenir à celui de Zak.')
+          : props.configured
+            ? t('Zak a déjà son identifiant client Google. Tu peux utiliser le tien à la place.')
+            : t('Pour partager un lien, renseigne les identifiants OAuth de ton projet Google.')}
+      </p>
+      <details>
+        <summary className="flex items-center gap-[7px] text-[11px] text-cream-sub">
+          <ToolIcon name="chevron-right" size={13} className="tool-chevron" />
+          {t('Où trouver ces identifiants ?')}
+        </summary>
+        <p className="m-0 mt-2.5 text-[11px] text-cream-sub">
+          {t('Dans console.cloud.google.com : active l’API Google Drive, configure l’écran de consentement, puis crée un « ID client OAuth » de type « Application de bureau ».')}
+        </p>
+      </details>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1.5 text-[11px]">
+          {t('ID client')}
+          <input value={id} onChange={(e) => setId(e.target.value)} placeholder="…apps.googleusercontent.com" autoComplete="off" spellCheck={false} className={`${inputClass} font-mono`} />
+        </label>
+        <label className="grid gap-1.5 text-[11px]">
+          {t('Code secret')}
+          <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="GOCSPX-…" type="password" autoComplete="off" className={`${inputClass} font-mono`} />
+        </label>
+      </div>
+      <ToolButton submit kind="primary" className="self-start">
+        {t('Enregistrer la configuration')}
+      </ToolButton>
+    </form>
+  )
+}
 
 document.title = t('Enregistrements')
 

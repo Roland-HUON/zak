@@ -22,6 +22,15 @@ const TOOL_ACTIONS: Record<ZakToolId, ToolAction[]> = {
   colors: ['colors', 'brand']
 }
 
+/** Each tool's own icon, in the sidebar as in the settings (another can be chosen: `extensionBar.icons`). */
+export const TOOL_EMOJIS: Record<ToolAction, string> = {
+  screenshot: '📸',
+  record: '🎥',
+  translate: '🌐',
+  colors: '💧',
+  brand: '🎨'
+}
+
 /** The sidebar icons of the tools switched on, in their order. */
 export function toolActions(tools: readonly ZakToolId[]): ToolAction[] {
   return tools.flatMap((tool) => TOOL_ACTIONS[tool])

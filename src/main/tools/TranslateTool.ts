@@ -9,7 +9,7 @@ import type { SettingsStore } from '../store/settings'
 import type { BrowserWindowHandle } from '../windows/WindowManager'
 import { translateText, TRANSLATE_ENDPOINT, type Translation } from './translator'
 
-const BUBBLE_WIDTH = 380
+const BUBBLE_WIDTH = 416
 const BUBBLE_HEIGHT = 140
 
 type TranslationRequest = Extract<OverlayRequest, { kind: 'translation' }>

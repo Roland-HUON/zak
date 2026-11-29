@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ExtensionBarSettings } from '@shared/types'
-import { toolActions, type ToolAction, type ZakToolId } from '@shared/tools'
+import { TOOL_EMOJIS, toolActions, type ToolAction, type ZakToolId } from '@shared/tools'
 import { barToolOf, shownExtensions, toolBarId } from '@shared/extensionBar'
 import { t } from '@shared/i18n'
-import { CameraIcon, PaletteIcon, PipetteIcon, RecordIcon, TranslateIcon } from './Icons'
+import { CustomIcon } from './CustomIcon'
 
 const PARTITION = 'persist:main'
 
@@ -41,10 +41,11 @@ export function ExtensionActions({ bar, tools }: { bar: ExtensionBarSettings; to
     }
   }, [])
 
-  // Icons and badges change without any attribute change: ask each button to redraw.
+  // Icons and badges change without any attribute change: ask each button to redraw (also once a
+  // chosen icon is dropped: React's `class` has wiped the library's `no-icon` meanwhile).
   useEffect(() => {
     listRef.current?.querySelectorAll<BrowserActionButton>('button[is="browser-action"]').forEach((b) => b.update?.())
-  }, [state])
+  }, [state, bar.icons])
 
   const items = shownExtensions([...toolActions(tools).map((action) => ({ id: toolBarId(action) })), ...(state?.actions ?? [])], bar)
   if (items.length === 0) return null
@@ -54,15 +55,23 @@ export function ExtensionActions({ bar, tools }: { bar: ExtensionBarSettings; to
     <div ref={listRef} data-testid="extension-actions" className="flex min-w-0 flex-wrap items-center gap-2">
       {items.map(({ id }) => {
         const tool = barToolOf(id)
-        if (tool) return <ToolButton key={id} tool={tool} />
+        const icon = bar.icons[id]
+        if (tool) return <ToolButton key={id} tool={tool} icon={icon} />
+        // A chosen icon covers the extension's own (still the library's button: popup, badge, menu).
         return (
           <button
             key={id}
             is="browser-action"
             id={id}
             // With `is`, React 18 treats it as a custom element and sets attributes as written.
-            {...({ class: 'ext-action', partition: PARTITION, alignment: 'bottom left', tab } as Record<string, string>)}
-          />
+            {...({ class: icon ? 'ext-action custom-icon' : 'ext-action', partition: PARTITION, alignment: 'bottom left', tab } as Record<string, string>)}
+          >
+            {icon && (
+              <span className="ext-custom-icon">
+                <CustomIcon icon={icon} size={20} />
+              </span>
+            )}
+          </button>
         )
       })}
     </div>
@@ -77,17 +86,8 @@ const ACTION_LABELS: Record<ToolAction, () => string> = {
   brand: () => t('Analyser la charte graphique du site')
 }
 
-const ACTION_ICONS: Record<ToolAction, () => JSX.Element> = {
-  screenshot: CameraIcon,
-  record: RecordIcon,
-  translate: TranslateIcon,
-  colors: PipetteIcon,
-  brand: PaletteIcon
-}
-
-function ToolButton({ tool }: { tool: ToolAction }): JSX.Element {
+function ToolButton({ tool, icon }: { tool: ToolAction; icon?: string }): JSX.Element {
   const label = ACTION_LABELS[tool]()
-  const ActionIcon = ACTION_ICONS[tool]
   return (
     <button
       type="button"
@@ -97,7 +97,7 @@ function ToolButton({ tool }: { tool: ToolAction }): JSX.Element {
       onClick={() => void window.zak.invoke('tools:run', tool)}
       className="ext-action grid place-items-center text-cream-ink"
     >
-      <ActionIcon />
+      <CustomIcon icon={icon ?? TOOL_EMOJIS[tool]} size={20} />
     </button>
   )
 }

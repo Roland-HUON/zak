@@ -46,7 +46,7 @@ test('a recording with the camera bubble is saved as a video, and one can throw 
     await expect.poll(() => videos().length, { timeout: 10_000 }).toBe(1)
     const file = join(downloads, videos()[0]!)
     expect(videos()[0]).toMatch(/^Enregistrement \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.(mp4|webm)$/)
-    await expect.poll(() => overlayOf(app)?.getByTestId('screenshot-toast').textContent() ?? '').toContain('Enregistrement terminé')
+    await expect.poll(() => overlayOf(app)?.getByTestId('screenshot-toast').textContent() ?? '').toContain('Vidéo enregistrée')
     await expect.poll(() => statSync(file).size).toBeGreaterThan(10_000)
     await expect.poll(() => !!windowAt(app, '#recorder-controls')).toBe(false)
     await expect.poll(() => !!windowAt(app, '#recorder-camera=')).toBe(false)
@@ -60,7 +60,12 @@ test('a recording with the camera bubble is saved as a video, and one can throw 
     const again = windowAt(app, '#recorder-controls')!
     await expect(again.getByTestId('recorder-controls')).toHaveAttribute('data-phase', 'recording', { timeout: 10_000 })
     expect(windowAt(app, '#recorder-camera=')).toBeUndefined()
+    // Throwing a take away asks first.
     await again.getByRole('button', { name: 'Jeter l’enregistrement' }).click()
+    await again.getByRole('button', { name: 'Garder' }).click()
+    await expect(again.getByTestId('recorder-controls')).toHaveAttribute('data-phase', 'recording')
+    await again.getByRole('button', { name: 'Jeter l’enregistrement' }).click()
+    await again.getByRole('button', { name: 'Supprimer' }).click()
     await expect.poll(() => !!windowAt(app, '#recorder-controls')).toBe(false)
     await expect.poll(() => videos().length).toBe(1)
     expect(existsSync(file)).toBe(true)

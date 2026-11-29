@@ -227,10 +227,11 @@ function registerIpc({ windows, sidebar, favorites, history, settings, find, zoo
     const { overlay } = windowOf(e)
     if (overlay.showing()?.kind === kind) overlay.hide()
   })
-  handle('overlay:resize', (e, height) => windowOf(e).overlay.resize(height))
+  handle('overlay:resize', (e, height, kind) => windowOf(e).overlay.resize(height, kind))
   handle('tools:translate', (_e, text, target, chosen) => translateTool.translateForReader(text, target, chosen))
   handle('tools:screenshot', (e, mode, rect) => screenshotTool.capture(windowOf(e), mode, rect))
   handle('tools:screenshotReveal', () => screenshotTool.reveal())
+  handle('tools:screenshotCopy', () => screenshotTool.copyAgain())
   handle('tools:run', (e, tool) => {
     const handle = windowOf(e)
     if (tool === 'screenshot') screenshotTool.start(handle)
