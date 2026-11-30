@@ -56,4 +56,16 @@ Add or update tests with your change: a unit test for logic, a Playwright test f
 3. Open the pull request with what changed, why, and how you tested it (screenshots for
    interface changes).
 
+## What happens next
+
+- The maintainer is notified of every pull request and is asked for a review automatically.
+- CI (typecheck, unit tests, end-to-end tests, a packaged build) runs on your pull request. For a
+  first contribution, a maintainer has to allow that run first: nothing is wrong if it waits.
+- Pull requests are reviewed in batches, at regular intervals, so an answer can take a few days.
+  You may be asked for changes; a pull request that fits the scope and passes its checks gets
+  merged, one that doesn't is closed with the reason.
+- `main` only changes through reviewed pull requests. A merged change to the app ships with the
+  next release (a version tag, published by the maintainer); a merged change to the website
+  (`site/`) goes online right away.
+
 By contributing, you agree that your work is released under the [MIT License](LICENSE).
