@@ -211,3 +211,5 @@ h2 .serif-line{font-family:Fraunces,serif;font-weight:550;font-style:normal;colo
 @media(max-width:1150px){.film-frame{padding:11px}.film-play{left:30px;bottom:28px}}
 @media(max-width:680px){.film{margin-top:38px}.film-frame{padding:7px;border-radius:18px}.film-frame video{border-radius:11px}.film-play{left:15px;bottom:14px;min-height:36px;padding:7px 14px 7px 11px;gap:7px;font-size:13px}.film-play .icon{width:15px;height:15px}.film-time{font-size:11px;padding-left:7px}}
 @media(prefers-reduced-motion:reduce){.film-play{transition:none}}
+.site-credit{margin:0;padding:18px 20px 30px;text-align:center;font-size:13px;line-height:1.6;color:#806b78;border-top:1px solid #2a1a2614}
+@media(max-width:680px){.site-credit{padding-inline:68px}}
