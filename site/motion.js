@@ -33,7 +33,7 @@
     clearInterval(switchTimer);
     if (motionAllowed() && !document.hidden) switchTimer = setInterval(switchAssistant, 5200);
   }
-  document.querySelector('#change-assistant').addEventListener('click', () => {
+  document.querySelector('#change-assistant')?.addEventListener('click', () => {
     switchAssistant();
     restartAlternation();
   });

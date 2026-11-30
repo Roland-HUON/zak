@@ -213,3 +213,4 @@ h2 .serif-line{font-family:Fraunces,serif;font-weight:550;font-style:normal;colo
 @media(prefers-reduced-motion:reduce){.film-play{transition:none}}
 .site-credit{margin:0;padding:18px 20px 30px;text-align:center;font-size:13px;line-height:1.6;color:#806b78;border-top:1px solid #2a1a2614}
 @media(max-width:680px){.site-credit{padding-inline:68px}}
+div.prompt-card{cursor:default}div.prompt-card:hover{border-color:#ded1db;background:#faf7f5;transform:none}
