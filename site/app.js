@@ -113,6 +113,25 @@
     applyButton.focus({preventScroll:true});
   }));
 
+  // The film: without JavaScript the native controls do everything. With it, the poster shows one
+  // play button, and the controls come back once the film has started.
+  const film = $('#film-video');
+  const filmPlay = $('#film-play');
+  if (film && filmPlay) {
+    const showControls = () => { filmPlay.hidden = true; film.controls = true; };
+    const startFilm = () => {
+      showControls();
+      film.focus({preventScroll: true});
+      const playing = film.play();
+      if (playing) playing.catch(() => {});
+    };
+    film.controls = false;
+    filmPlay.hidden = false;
+    filmPlay.addEventListener('click', startFilm);
+    film.addEventListener('click', () => { if (!filmPlay.hidden) startFilm(); });
+    film.addEventListener('play', showControls);
+  }
+
   const menuButton = $('.menu-toggle');
   const nav = $('#navigation');
   function closeMenu() { nav.classList.remove('open'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.setAttribute('aria-label', T.menuOpen); }

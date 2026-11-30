@@ -92,6 +92,18 @@
           </div>
         </div>
 
+        <div class="film" id="film" role="group" aria-labelledby="film-title">
+          <div class="film-head"><span class="section-tag" id="film-title">ZAK EN UNE MINUTE</span><span class="demo-disclaimer">Le film · 1 min 05 · avec le son</span></div>
+          <div class="film-frame">
+            <video id="film-video" controls playsinline preload="none" width="1920" height="1080" poster="assets/zak-film-poster.jpg" aria-label="Zak en une minute : le film de démonstration">
+              <source src="assets/zak-film-720.mp4" type="video/mp4" media="(max-width: 700px)">
+              <source src="assets/zak-film-1080.mp4" type="video/mp4">
+              <a href="assets/zak-film-1080.mp4">Télécharger le film (MP4)</a>
+            </video>
+            <button class="film-play" id="film-play" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Lire le film</span><span class="film-time" aria-hidden="true">1:05</span></button>
+          </div>
+        </div>
+
         <div class="demo" id="demo" aria-labelledby="demo-title">
           <div class="demo-toolbar">
             <div><span class="section-tag" id="demo-title">À TOI D’ESSAYER</span><span class="demo-disclaimer">Simulation interactive</span></div>
