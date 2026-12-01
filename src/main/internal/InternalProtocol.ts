@@ -35,6 +35,9 @@ export function isInternalUrl(url: string): boolean {
  * Pages cannot be framed; web pages cannot reach the API (see INTERNAL_API_HEADER in shared/ipc.ts)
  * nor navigate to these URLs (TabManager blocks renderer-initiated navigations to them).
  */
+/** Pages that show the panel of another page, and so call its routes (`/api/~<page>/<name>`). */
+const SHARED_ROUTES: Partial<Record<InternalPage, string[]>> = { settings: ['extensions'] }
+
 let newtabOverride: ((pathname: string) => Response | null) | null = null
 
 /** What zak://newtab serves instead of Zak's own page, when a mod provides one. */
@@ -48,6 +51,13 @@ export function handleInternalProtocol(ses: Session, api: InternalApiHandlers): 
     const page = url.hostname as InternalPage
     if (!Object.hasOwn(INTERNAL_PAGES, page)) return text(404, 'Page interne inconnue')
 
+    if (url.pathname.startsWith('/api/~')) {
+      // A page that shows another page's panel calls that page's routes: only the pairs listed.
+      const route = url.pathname.slice(6)
+      const owner = route.slice(0, route.indexOf('/'))
+      if (!SHARED_ROUTES[page]?.includes(owner)) return text(403, 'Interdit')
+      return callApi(api, route, request)
+    }
     if (url.pathname.startsWith('/api/')) return callApi(api, `${page}/${url.pathname.slice(5)}`, request)
 
     // A new tab mod (mods/ModsManager.ts) replaces the page, with its own sandbox (CSP).

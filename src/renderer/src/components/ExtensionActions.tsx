@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ExtensionBarSettings } from '@shared/types'
-import { TOOL_EMOJIS, toolActions, type ToolAction, type ZakToolId } from '@shared/tools'
+import { toolActions, type ToolAction, type ZakToolId } from '@shared/tools'
+import { ActionIcon } from '../tools/signature'
 import { barToolOf, shownExtensions, toolBarId } from '@shared/extensionBar'
 import { t } from '@shared/i18n'
 import { CustomIcon } from './CustomIcon'
@@ -97,7 +98,7 @@ function ToolButton({ tool, icon }: { tool: ToolAction; icon?: string }): JSX.El
       onClick={() => void window.zak.invoke('tools:run', tool)}
       className="ext-action grid place-items-center text-cream-ink"
     >
-      <CustomIcon icon={icon ?? TOOL_EMOJIS[tool]} size={20} />
+      {icon ? <CustomIcon icon={icon} size={20} /> : <ActionIcon action={tool} size={22} />}
     </button>
   )
 }

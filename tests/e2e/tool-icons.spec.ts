@@ -81,9 +81,21 @@ test('an extension icon can be an emoji or an image of one’s own, as for favor
   try {
     const record = chrome.getByTestId('tool-action-record')
     const screenshot = chrome.getByTestId('tool-action-screenshot')
-    // By default, the same emojis as in the settings.
-    await expect(record.locator('.emoji')).toHaveText('🎥')
-    await expect(screenshot.locator('.emoji')).toHaveText('📸')
+    // By default, Zak's own drawings (the same as in the settings), colored by the theme.
+    await expect(record.locator('svg.zak-icon')).toHaveAttribute('data-tool-icon', 'record')
+    await expect(screenshot.locator('svg.zak-icon')).toHaveAttribute('data-tool-icon', 'screenshot')
+    const fill = (role: string): Promise<string> => screenshot.locator(`.zi-${role}`).first().evaluate((el) => getComputedStyle(el).fill)
+    const token = (name: string): Promise<string> =>
+      chrome.evaluate((n) => {
+        const probe = document.createElement('i')
+        probe.style.color = `var(--color-${n})`
+        document.body.append(probe)
+        const color = getComputedStyle(probe).color
+        probe.remove()
+        return color
+      }, name)
+    expect(await fill('primary')).toBe(await token('cream-ink'))
+    expect(await fill('secondary')).toBe(await token('iris-ring'))
 
     await visit(chrome, 'zak://extensions')
     const extensions = await pageAt(app, 'zak://extensions')
@@ -116,7 +128,7 @@ test('an extension icon can be an emoji or an image of one’s own, as for favor
 
     // Back to its own icon.
     await picker.getByRole('button', { name: 'Icône d’origine' }).click()
-    await expect(screenshot.locator('.emoji')).toHaveText('📸')
+    await expect(screenshot.locator('svg.zak-icon')).toHaveCount(1)
     expect(config().extensionBar.icons['zak:screenshot']).toBeUndefined()
     expect(config().extensionBar.icons['zak:record']).toMatch(/^data:image\/png;base64,/)
 
@@ -136,6 +148,42 @@ test('an extension icon can be an emoji or an image of one’s own, as for favor
     await settings.getByRole('switch', { name: 'Afficher Enregistrement de l’écran dans la barre latérale' }).click()
     await expect(record).toHaveCount(0)
     expect(config().extensionBar.icons['zak:translate']).toBeTruthy()
+  } finally {
+    await app.close()
+  }
+})
+
+test('Réglages → Extensions holds everything about extensions', async () => {
+  const { app, chrome } = await launch('tool-icons-settings')
+  try {
+    await visit(chrome, 'zak://settings#extensions')
+    const settings = await pageAt(app, 'zak://settings')
+    const panel = settings.getByTestId('extensions-panel')
+    // Zak's tools (Cookies too, which has no icon), each with its own drawing.
+    await expect(panel.locator('[data-tool-id]')).toHaveCount(5)
+    await expect(panel.locator('[data-tool-id="cookies"] svg.zak-icon')).toHaveAttribute('data-tool-icon', 'cookies')
+    await expect(panel.getByTestId('made-to-measure')).toBeVisible()
+
+    // Switching a tool off there: its icon leaves the list below and the toolbar, at once.
+    const item = settings.locator('[data-testid="extension-bar-item"][data-extension-id="zak:translate"]')
+    await expect(item).toHaveCount(1)
+    await panel.getByRole('switch', { name: 'Désactiver Traduction' }).click()
+    await expect(item).toHaveCount(0)
+    await expect(chrome.getByTestId('tool-action-translate')).toHaveCount(0)
+    await panel.getByRole('switch', { name: 'Activer Traduction' }).click()
+    await expect(item).toHaveCount(1)
+
+    // The icon hidden in a tool's settings is the same setting as the switch of the list.
+    await panel.getByRole('button', { name: 'Réglages de Capture d’écran' }).click()
+    await panel.locator('[data-tool-id="screenshot"]').getByTestId('extension-icon-shown').click()
+    await expect(chrome.getByTestId('tool-action-screenshot')).toHaveCount(0)
+    await expect(settings.locator('[data-testid="extension-bar-item"][data-extension-id="zak:screenshot"]').getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+
+    // Only the settings page may call the extensions' routes from outside their own page.
+    await visit(chrome, 'zak://history')
+    const history = await pageAt(app, 'zak://history')
+    const status = await history.evaluate(() => fetch('/api/~extensions/list', { method: 'POST', headers: { 'X-Zak-Internal': '1' } }).then((r) => r.status))
+    expect(status).toBe(403)
   } finally {
     await app.close()
   }

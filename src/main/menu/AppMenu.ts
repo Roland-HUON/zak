@@ -2,7 +2,7 @@ import { bugReportUrl, HELP_URLS } from '../support/report'
 import { t } from '@shared/i18n'
 import type { ProfileInfo } from '@shared/types'
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
-import { DOWNLOADS_PAGE_URL, EXTENSIONS_PAGE_URL, HISTORY_PAGE_URL, PASSWORDS_PAGE_URL, SETTINGS_PAGE_URL } from '@shared/ipc'
+import { DOWNLOADS_PAGE_URL, EXTENSIONS_SETTINGS_URL, HISTORY_PAGE_URL, PASSWORDS_PAGE_URL, SETTINGS_PAGE_URL } from '@shared/ipc'
 import type { BrowserWindowHandle, WindowManager } from '../windows/WindowManager'
 import type { FindController } from '../find/FindController'
 import type { ZoomController } from '../tabs/zoom'
@@ -280,7 +280,7 @@ export function installAppMenu(windows: WindowManager, { find, zoom, session, up
         { role: 'minimize', label: t('Réduire') },
         { role: 'zoom', label: t('Agrandir') },
         { type: 'separator' },
-        { label: t('Extensions'), click: () => windows.focusedNormal().tabs.create(EXTENSIONS_PAGE_URL) },
+        { label: t('Extensions'), click: () => windows.focusedNormal().tabs.create(EXTENSIONS_SETTINGS_URL) },
         { label: t('Mots de passe'), click: () => windows.focusedNormal().tabs.create(PASSWORDS_PAGE_URL) },
         { type: 'separator' },
         ...(isMac

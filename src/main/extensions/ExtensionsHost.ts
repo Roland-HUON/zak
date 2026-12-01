@@ -5,7 +5,7 @@ import { app, session, webContents, type Session } from 'electron'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, OwnExtensionRequest } from '@shared/types'
-import { EXTENSIONS_PAGE_URL } from '@shared/ipc'
+import { EXTENSIONS_PAGE_URL, EXTENSIONS_SETTINGS_URL, SETTINGS_PAGE_URL } from '@shared/ipc'
 import type { SettingsStore } from '../store/settings'
 import type { WindowManager } from '../windows/WindowManager'
 import { ExtensionWorkerBridge } from './ExtensionWorkerBridge'
@@ -394,12 +394,13 @@ export class ExtensionsHost {
     entry.waiters.forEach((resolve) => resolve(outcome))
   }
 
-  /** Brings zak://extensions in front, where the request is. */
+  /** Brings Réglages → Extensions in front, where the request is (it scrolls itself into view). */
   private showRequests(): void {
     const handle = this.windows.focusedNormal()
-    const open = handle.tabs.webContentsList().find((wc) => wc.getURL().startsWith(EXTENSIONS_PAGE_URL))
+    const pages = handle.tabs.webContentsList()
+    const open = pages.find((wc) => wc.getURL().startsWith(SETTINGS_PAGE_URL)) ?? pages.find((wc) => wc.getURL().startsWith(EXTENSIONS_PAGE_URL))
     if (open) handle.tabs.activate(open.id)
-    else handle.tabs.create(EXTENSIONS_PAGE_URL)
+    else handle.tabs.create(EXTENSIONS_SETTINGS_URL)
   }
 
   /** Keeps the console of unpacked extensions: what an agent needs to fix its own code. */

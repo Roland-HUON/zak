@@ -668,6 +668,8 @@ export type InternalPage = keyof typeof INTERNAL_PAGES
 export const NEWTAB_PAGE_URL = `${INTERNAL_SCHEME}://newtab/`
 export const EXTENSIONS_PAGE_URL = `${INTERNAL_SCHEME}://extensions/`
 export const SETTINGS_PAGE_URL = `${INTERNAL_SCHEME}://settings/`
+/** Where extensions are managed: a section of the settings (zak://extensions shows the same panel alone). */
+export const EXTENSIONS_SETTINGS_URL = `${SETTINGS_PAGE_URL}#extensions`
 export const HISTORY_PAGE_URL = `${INTERNAL_SCHEME}://history/`
 export const DOWNLOADS_PAGE_URL = `${INTERNAL_SCHEME}://downloads/`
 export const PASSWORDS_PAGE_URL = `${INTERNAL_SCHEME}://passwords/`

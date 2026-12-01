@@ -61,7 +61,7 @@ All three checks must pass before you finish.
   answers again. `get_extension_logs` returns load errors and the extension's console. The other MCP
   tools never give the content of pages, the history, passwords or cookies: keep it that way.
 - Zak's own tools (CLAUDE.md §6.8, `src/main/tools/`, `src/shared/tools.ts`) are built in, not
-  Chrome extensions: each one has its switch under « Outils Zak » on `zak://extensions` and its
+  Chrome extensions: each one has its switch under « Outils Zak » in Réglages → Extensions (`zak://settings#extensions`, the panel `ExtensionsPanel.tsx`, also shown alone on `zak://extensions`; their icons are the « Signature Zak » drawings of `tools/signature.tsx`, filled from the theme's color tokens) and its
   settings under `tools` in `config.json`. Switched off, a tool leaves nothing behind (no menu item,
   no button, no page script). Translation (right-click on a selection) sends text only on that click, keeps names as
   they are (`<span translate="no">`) and offers English for a text already in Zak's language;

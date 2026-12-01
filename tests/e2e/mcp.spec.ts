@@ -121,10 +121,10 @@ test('an agent writes an extension through the MCP server; it only runs once all
   writeFileSync(join(created.path, 'background.js'), "console.log('apis: ' + Object.keys(chrome).sort().join(','))")
   writeFileSync(join(created.path, 'manifest.json'), manifest())
 
-  // Loading asks the user, on zak://extensions, with what the extension can reach.
+  // Loading asks the user, in Réglages → Extensions, with what the extension can reach.
   const loading = call('load_extension', { folder: 'titre-verifie' })
-  await expect.poll(() => app.windows().some((p) => p.url().startsWith('zak://extensions'))).toBe(true)
-  const page = await pageAt(app, 'zak://extensions')
+  await expect.poll(() => app.windows().some((p) => p.url().startsWith('zak://settings'))).toBe(true)
+  const page = await pageAt(app, 'zak://settings')
   const request = page.getByTestId('extension-request')
   await expect(request).toContainText('Installer « Titre vérifié » ?')
   await expect(request).toContainText('Peut lire et modifier les pages de : http://127.0.0.1/*')
@@ -157,7 +157,7 @@ test('an agent writes an extension through the MCP server; it only runs once all
   await visit(chrome, `${origin}/c`)
   await expect.poll(() => activeTabTitle(chrome)).toBe('Page')
   const again = call('load_extension', { folder: 'titre-verifie' })
-  const page2 = await pageAt(app, 'zak://extensions')
+  const page2 = await pageAt(app, 'zak://settings')
   const request2 = page2.getByTestId('extension-request')
   await expect(request2).toContainText('« Titre vérifié » demande de nouveaux accès')
   await expect(request2).toContainText('toutes les pages que tu visites')

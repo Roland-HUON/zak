@@ -8,8 +8,10 @@ export async function callInternal<R extends InternalApiRoute>(
   route: R,
   body: InternalApiRoutes[R]['body']
 ): Promise<InternalApiRoutes[R]['result']> {
+  const page = route.slice(0, route.indexOf('/'))
   const name = route.slice(route.indexOf('/') + 1)
-  const res = await fetch(`/api/${name}`, {
+  // A panel shown on another page than its own (the extensions, inside the settings): `~<page>/`.
+  const res = await fetch(page === location.hostname ? `/api/${name}` : `/api/~${route}`, {
     method: 'POST',
     headers: { [INTERNAL_API_HEADER]: '1', 'Content-Type': 'application/json' },
     body: body === null ? '' : JSON.stringify(body)

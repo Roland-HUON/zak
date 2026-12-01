@@ -1,5 +1,5 @@
 import '../lib/lang'
-import { StrictMode, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, StrictMode, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type {
   AgentId,
@@ -19,8 +19,10 @@ import type {
   SidebarLayout
 } from '@shared/types'
 import { orderExtensions, toolBarId } from '@shared/extensionBar'
-import { TOOL_EMOJIS, toolActions, type ToolAction } from '@shared/tools'
-import { APPEARANCE_PAGE_URL, EXTENSIONS_PAGE_URL, PASSWORDS_PAGE_URL } from '@shared/ipc'
+import { toolActions, type ToolAction } from '@shared/tools'
+import { ActionIcon } from '../tools/signature'
+import { APPEARANCE_PAGE_URL, PASSWORDS_PAGE_URL } from '@shared/ipc'
+import { ExtensionsPanel } from './ExtensionsPanel'
 import { permissionLabel } from '../lib/permissions'
 import { SEARCH_ENGINES, type SearchEngine } from '@shared/url'
 import { callInternal } from './api'
@@ -530,7 +532,8 @@ interface BarItem {
   id: string
   name: string
   icon: string | null
-  emoji: string | null
+  /** One of Zak's tools: its own drawing. */
+  action: ToolAction | null
 }
 
 const TOOL_NAMES: Record<ToolAction, () => string> = {
@@ -541,7 +544,7 @@ const TOOL_NAMES: Record<ToolAction, () => string> = {
   brand: () => t('Charte graphique')
 }
 
-const toolItem = (action: ToolAction): BarItem => ({ id: toolBarId(action), name: TOOL_NAMES[action](), icon: null, emoji: TOOL_EMOJIS[action] })
+const toolItem = (action: ToolAction): BarItem => ({ id: toolBarId(action), name: TOOL_NAMES[action](), icon: null, action })
 
 /** Which extension icons the sidebar shows, and in what order (top of the sidebar, left to right). */
 function ExtensionBar(props: {
@@ -551,19 +554,22 @@ function ExtensionBar(props: {
 }): JSX.Element {
   const [extensions, setExtensions] = useState<BarItem[] | null>(null)
   const { onError } = props
+  // The panel above switched a tool or an extension on or off: the list of icons follows.
+  const [version, setVersion] = useState(0)
+  const changed = useCallback(() => setVersion((v) => v + 1), [])
 
   useEffect(() => {
     callInternal('settings/listExtensions', null)
       .then(({ tools, extensions: list }) =>
         setExtensions([
           ...toolActions(tools).map((action) => toolItem(action)),
-          ...list.filter((e) => e.enabled).map((e) => ({ id: e.id, name: e.name, icon: e.icon, emoji: null }))
+          ...list.filter((e) => e.enabled).map((e) => ({ id: e.id, name: e.name, icon: e.icon, action: null }))
         ])
       )
       .catch(onError)
-    // Once, when the page opens.
+    // When the page opens, then whenever the panel changes something.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [version])
 
   const ordered = extensions ? orderExtensions(extensions, props.bar) : []
   const ids = ordered.map((e) => e.id)
@@ -575,9 +581,14 @@ function ExtensionBar(props: {
     props.onChange({ ...props.bar, order: next })
   }
   const [editing, setEditing] = useState<string | null>(null)
-  // Opened from zak://extensions (« Organiser la barre »): show this section.
+  // Opened at this section (the Extensions menu, a request of an agent, « Organiser la barre »).
   useEffect(() => {
-    if (location.hash === '#extension-bar') setTimeout(() => document.getElementById('extension-bar')?.scrollIntoView(), 50)
+    const show = (): void => {
+      if (location.hash === '#extensions' || location.hash === '#extension-bar') setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView(), 50)
+    }
+    show()
+    window.addEventListener('hashchange', show)
+    return () => window.removeEventListener('hashchange', show)
   }, [])
   const setIcon = (id: string, icon: string | null): void => {
     const { [id]: _previous, ...icons } = props.bar.icons
@@ -589,26 +600,24 @@ function ExtensionBar(props: {
   }
 
   return (
-    <Section
-      id="extension-bar"
-      title={t('Extensions dans la barre latérale')}
-      nav={t('Extensions')}
-      intro={t("Choisis les icônes d'extensions affichées en haut de la barre latérale, et leur ordre (de gauche à droite). Clique sur une icône pour la remplacer par un emoji ou une image.")}
-    >
-      {extensions && extensions.length === 0 && (
-        <p className="m-0 border-t border-violet/10 py-3 text-[13px] text-sub">
-          {t('Aucune extension active.')}{' '}
-          <a href={EXTENSIONS_PAGE_URL} className="font-semibold text-violet">
-            {t('Gérer les extensions')}
-          </a>
-        </p>
-      )}
+    <Section id="extensions" title={t('Extensions')}>
+      {/* Everything about extensions in one place: Zak's tools, Chrome extensions, made-to-measure ones… */}
+      <ExtensionsPanel embedded bar={props.bar} onBar={props.onChange} onChange={changed} />
+
+      {/* …then which icons the sidebar shows, and in what order. */}
+      <h3 id="extension-bar" className="m-0 mt-8 scroll-mt-16 text-[14px] font-bold text-title min-[900px]:scroll-mt-6">
+        {t('Extensions dans la barre latérale')}
+      </h3>
+      <p className="m-0 mt-1 mb-2 text-[13px] text-sub">
+        {t("Choisis les icônes d'extensions affichées en haut de la barre latérale, et leur ordre (de gauche à droite). Clique sur une icône pour la remplacer par un emoji ou une image.")}
+      </p>
+      {extensions && extensions.length === 0 && <p className="m-0 border-t border-violet/10 py-3 text-[13px] text-sub">{t('Aucune extension active.')}</p>}
       <ol className="m-0 flex list-none flex-col p-0" data-testid="extension-bar-list">
         {ordered.map((ext, index) => {
           const shown = !props.bar.hidden.includes(ext.id)
           const custom = props.bar.icons[ext.id]
-          const own = ext.emoji ? (
-            <span className="text-[17px] leading-none">{ext.emoji}</span>
+          const own = ext.action ? (
+            <ActionIcon action={ext.action} size={22} />
           ) : ext.icon ? (
             <img src={ext.icon} alt="" className="size-5 rounded" />
           ) : (
@@ -812,7 +821,7 @@ function CustomizeSection({ onError }: { onError: (err: unknown) => void }): JSX
       </Row>
       <ModsBlock onError={onError} />
       <Row title={t('Extensions maison')} detail={t('Une extension écrite par l’IA se charge dans Extensions et se recharge à chaque modification.')}>
-        <a href={EXTENSIONS_PAGE_URL} className="rounded-[10px] border border-cream-edge bg-cream-2 px-3 py-1 text-[12.5px] font-semibold text-violet no-underline hover:border-violet/40">
+        <a href="#extensions" className="rounded-[10px] border border-cream-edge bg-cream-2 px-3 py-1 text-[12.5px] font-semibold text-violet no-underline hover:border-violet/40">
           {t('Extensions')}
         </a>
       </Row>

@@ -378,6 +378,22 @@ body.private {
  * Panels and pages of Zak's tools (src/renderer/src/tools/ui.tsx): one focus ring, and the form
  * controls drawn by Zak (a switch is a checkbox, a select has no system arrow box).
  */
+/*
+ * The « Signature Zak » icons of Zak's tools (tools/signature.tsx): each shape takes its color from
+ * the tokens of the surface it sits on, so the icons follow the theme, private windows and the
+ * colors of zak://appearance. `contrast` is what shows through the silhouette (the surface behind).
+ */
+.zak-icon {
+  display: block;
+  flex: none;
+}
+.zak-icon .zi-primary { fill: var(--color-cream-ink); }
+.zak-icon .zi-contrast { fill: var(--color-cream); }
+.zak-icon .zi-accent { fill: var(--color-iris); }
+.zak-icon .zi-secondary { fill: var(--color-iris-ring); }
+.zak-icon .zi-signal { fill: var(--color-pink); }
+.zak-icon .zi-ink { fill: var(--color-frame); }
+
 .tool-surface {
   color: var(--color-cream-ink);
   font-size: 14px;
