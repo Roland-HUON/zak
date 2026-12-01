@@ -40,6 +40,21 @@ const SCROLLBAR_CSS = `
 html { scrollbar-width: none !important; }
 `
 
+/**
+ * A web page must never make Zak's window draggable. Electron honors `-webkit-app-region: drag`
+ * in any page, and keeps the region after a navigation to a page that declares none: Microsoft's
+ * sign-in page (made for frameless windows, its whole background drags) left the next page deaf
+ * to the mouse, a double-click minimizing the window instead. `initial` cancels what a page
+ * declares (the keyword `none` would not: it computes to `no-drag`, which is inherited and would
+ * make the engine report one rectangle per element); `no-drag` on the root alone gives every
+ * document one region to report, which clears the one left behind. User origin and !important:
+ * nothing a site writes wins over it.
+ */
+export const NO_DRAG_CSS = `
+*, ::before, ::after { -webkit-app-region: initial !important; }
+html { -webkit-app-region: no-drag !important; }
+`
+
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 interface Tab {
@@ -1051,6 +1066,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     })
     wc.on('dom-ready', () => {
       void wc.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {})
+      void wc.insertCSS(NO_DRAG_CSS, { cssOrigin: 'user' }).catch(() => {})
       void wc.executeJavaScriptInIsolatedWorld(SCROLL_WORLD_ID, [{ code: scrollScript(tab.scrollNonce) }]).catch(() => {})
     })
     wc.on('console-message', (event) => {
@@ -1075,7 +1091,10 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     // Pages (and extensions, e.g. Dashlane's login tab) can close themselves: drop the tab.
     wc.once('destroyed', () => this.close(tab.id))
     // OAuth popups (e.g. "Sign in with Google") must look like Chrome too.
-    wc.on('did-create-window', (popup) => void trackIdentitySetup(manageIdentity(popup.webContents)))
+    wc.on('did-create-window', (popup) => {
+      void trackIdentitySetup(manageIdentity(popup.webContents))
+      popup.webContents.on('dom-ready', () => void popup.webContents.insertCSS(NO_DRAG_CSS, { cssOrigin: 'user' }).catch(() => {}))
+    })
 
     // Like chrome:// in Chrome, internal pages are reached from the omnibox or our menus only:
     // a web page can't navigate to them, frame them, redirect to them or open them.

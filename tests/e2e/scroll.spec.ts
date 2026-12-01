@@ -41,3 +41,28 @@ test("the page's own scrollbar gives way to a thin indicator next to the page", 
   await app.close()
   server.close()
 })
+
+test('a page cannot turn Zak’s window into something to drag', async () => {
+  // Like a sign-in page made for a frameless window: its whole background moves the window, its
+  // controls don't. In Zak that left the page (and the next one) deaf to the mouse.
+  const { server, origin } = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`<title>Drag</title><style>
+      html, body { height: 100%; -webkit-app-region: drag !important }
+      button { -webkit-app-region: no-drag }
+    </style><body style="-webkit-app-region: drag"><button>OK</button><p id="p" style="-webkit-app-region: drag">text</p></body>`)
+  })
+  const { app, chrome } = await launch('nodrag')
+  await visit(chrome, `${origin}/drag`)
+  const page = await pageAt(app, origin)
+  const region = (selector: string): Promise<string> =>
+    page.evaluate((s) => getComputedStyle(document.querySelector(s)!).getPropertyValue('app-region'), selector)
+  // Nothing the page declares survives, and the root reports « no-drag » (which clears a region
+  // kept from the page before).
+  await expect.poll(() => region('body')).toBe('none')
+  expect(await region('#p')).toBe('none')
+  expect(await region('button')).toBe('none')
+  expect(await region('html')).toBe('no-drag')
+  await app.close()
+  server.close()
+})
