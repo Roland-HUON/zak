@@ -23,7 +23,8 @@ Tant que les secrets de signature manquent, `release.yml` publie quand même : m
 Windows non signé (SmartScreen), pas de VMP (pas de Netflix & co.). Sur Mac, la mise à jour
 automatique ne marche pas pour ces builds. Chaque secret ajouté est pris en compte à la release suivante.
 Le site (`site/index.html`, `site/en/index.html`) explique la première ouverture : retirer ce bloc
-`.preview` à la première release signée.
+`.preview` à la première release signée, et relire les articles du blog (`site/blog/posts/`) qui
+parlent de la préversion (builds non signés, pas de Netflix).
 
 ## Ce qu'il te reste à faire (une seule fois)
 

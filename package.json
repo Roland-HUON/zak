@@ -16,6 +16,7 @@
     "build:win": "electron-vite build && electron-builder --win",
     "build:dir": "electron-vite build && electron-builder --dir",
     "test": "vitest run",
+    "blog:check": "node scripts/build-blog.mjs --check",
     "test:e2e": "electron-vite build && playwright test",
     "release:check": "node scripts/release-check.js",
     "release:mac": "node scripts/release-check.js && npm run build:mac",

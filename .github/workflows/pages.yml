@@ -6,7 +6,10 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs/customize/mods/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'docs/customize/mods/**', 'scripts/build-blog.mjs', 'scripts/blog/**', '.github/workflows/pages.yml']
+  # Every morning: a blog post dated today (site/blog/posts) goes online without a push.
+  schedule:
+    - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,12 +27,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
       - name: Build the site
         run: |
           mkdir -p build
-          cp -R site/. build/
+          # site/blog/ holds the blog's Markdown sources: built below, not served.
+          rsync -a --exclude=/blog/ site/ build/
           # The gallery's downloads: one zip per mod folder (docs/customize/mods).
           (cd docs/customize/mods && for mod in */; do zip -qr "../../../build/mods/${mod%/}.zip" "$mod"; done)
+          # The blog: /en/blog/ (index, one page per post, feed.xml) and /sitemap.xml. Plain Node, no
+          # npm install; drafts and posts dated after today (UTC) are left out.
+          node scripts/build-blog.mjs build
           find build -type d -exec chmod 755 {} +
           find build -type f -exec chmod 644 {} +
       - name: Upload
@@ -43,13 +53,15 @@ jobs:
           rsync -rlpz --delete -e "ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" build/ zakdeploy@72.61.104.113:/
       - name: Check
         run: |
-          for path in / /en/ /mods/ /mods/mods.json; do
+          for path in / /en/ /mods/ /mods/mods.json /en/blog/ /en/blog/feed.xml /sitemap.xml /robots.txt; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "https://hellozak.com$path")
             echo "$path $code"; test "$code" = 200
           done
 
   redirect:
     name: Redirect the old GitHub Pages address
+    # The daily run only publishes scheduled blog posts: the redirect doesn't change.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
